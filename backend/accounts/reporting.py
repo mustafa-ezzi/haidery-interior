@@ -1,0 +1,2496 @@
+from collections import defaultdict
+from decimal import Decimal
+from datetime import date, timedelta
+
+from django.db.models import Prefetch, Q, Sum
+from django.db.models.functions import Coalesce
+
+from accounts.models import Account, Dimension, JournalEntry, JournalLine
+
+
+def _money(value):
+    return Decimal(value or 0).quantize(Decimal("0.01"))
+
+
+def _accounts_for_balance_reports(tenant_ids, as_of_date=None):
+    """Active COA rows plus any inactive/deleted-safe rows that still have journal activity."""
+    base_qs = Account.objects.filter(
+        tenant_id__in=tenant_ids,
+        deleted_at__isnull=True,
+    ).select_related("parent")
+
+    active_ids = set(base_qs.filter(is_active=True).values_list("id", flat=True))
+
+    activity_qs = JournalLine.objects.filter(
+        deleted_at__isnull=True,
+        journal_entry__deleted_at__isnull=True,
+        account__tenant_id__in=tenant_ids,
+        account__deleted_at__isnull=True,
+    )
+    if as_of_date is not None:
+        activity_qs = activity_qs.filter(journal_entry__date__lte=as_of_date)
+
+    activity_ids = set(activity_qs.values_list("account_id", flat=True).distinct())
+    return list(base_qs.filter(id__in=(active_ids | activity_ids)).order_by("code"))
+
+
+def _raw_journal_totals(tenant_ids, *, as_of_date=None, from_date=None, to_date=None):
+    """Sum raw journal debits/credits for integrity checks."""
+    queryset = JournalLine.objects.filter(
+        deleted_at__isnull=True,
+        journal_entry__deleted_at__isnull=True,
+        account__tenant_id__in=tenant_ids,
+        account__deleted_at__isnull=True,
+    )
+    if as_of_date is not None:
+        queryset = queryset.filter(journal_entry__date__lte=as_of_date)
+    if from_date is not None:
+        queryset = queryset.filter(journal_entry__date__gte=from_date)
+    if to_date is not None:
+        queryset = queryset.filter(journal_entry__date__lte=to_date)
+
+    totals = queryset.aggregate(
+        debit=Coalesce(Sum("debit"), Decimal("0.00")),
+        credit=Coalesce(Sum("credit"), Decimal("0.00")),
+    )
+    debit = _money(totals["debit"])
+    credit = _money(totals["credit"])
+    return {
+        "total_debit": debit,
+        "total_credit": credit,
+        "difference": _money(debit - credit),
+    }
+
+
+def _serialize_line(line, show_tenant=False):
+    entry = line.journal_entry
+    return {
+        "id": entry.reference,
+        "date": entry.date.isoformat() if hasattr(entry.date, "isoformat") else str(entry.date),
+        "tenant": entry.tenant_id if show_tenant else "",
+        "document_type": entry.document_type,
+        "people_type": line.people_type or entry.people_type or "",
+        "remarks": line.line_description or entry.description or "",
+        "debit": str(_money(line.debit)),
+        "credit": str(_money(line.credit)),
+    }
+
+
+def get_account_balance(account, as_of_date=None):
+    """Current ledger balance for a single postable account."""
+    queryset = JournalLine.objects.filter(
+        account_id=account.id,
+        deleted_at__isnull=True,
+        journal_entry__deleted_at__isnull=True,
+    )
+    if as_of_date is not None:
+        queryset = queryset.filter(journal_entry__date__lte=as_of_date)
+
+    totals = queryset.aggregate(
+        debit=Coalesce(Sum("debit"), Decimal("0.00")),
+        credit=Coalesce(Sum("credit"), Decimal("0.00")),
+    )
+    return _balance_for_account(
+        account,
+        _money(totals["debit"]),
+        _money(totals["credit"]),
+    )
+
+
+def _party_lines_queryset(tenant_ids, people_type, people_name):
+    return JournalLine.objects.filter(
+        tenant_id__in=tenant_ids,
+        deleted_at__isnull=True,
+        journal_entry__deleted_at__isnull=True,
+        people_type=people_type,
+        people_name=people_name,
+    ).select_related("journal_entry", "account")
+
+
+def _journal_net_before(queryset, before_date):
+    """Control-account net (debit - credit) for lines dated before before_date."""
+    totals = queryset.filter(journal_entry__date__lt=before_date).aggregate(
+        debit=Coalesce(Sum("debit"), Decimal("0.00")),
+        credit=Coalesce(Sum("credit"), Decimal("0.00")),
+    )
+    return _money(totals["debit"]) - _money(totals["credit"])
+
+
+def _opening_balance_row(as_of_date, debit, credit, *, invert_for_party=False, show_tenant=False):
+    """Synthetic brought-forward row so prior activity (including openings) stays visible."""
+    journal_debit = _money(debit)
+    journal_credit = _money(credit)
+    if invert_for_party:
+        display_debit = journal_credit
+        display_credit = journal_debit
+    else:
+        display_debit = journal_debit
+        display_credit = journal_credit
+
+    row = {
+        "id": "BF-OPENING",
+        "date": as_of_date.isoformat() if hasattr(as_of_date, "isoformat") else str(as_of_date),
+        "document_type": "Opening Balance",
+        "people_type": "",
+        "remarks": "Brought forward",
+        "debit": str(display_debit),
+        "credit": str(display_credit),
+    }
+    if show_tenant:
+        row["tenant"] = ""
+    return row
+
+
+def build_ledger_report(tenant_ids, ledger_type, ledger_key, from_date, to_date, title=""):
+    show_tenant = len(tenant_ids) > 1
+    queryset = JournalLine.objects.filter(
+        tenant_id__in=tenant_ids,
+        deleted_at__isnull=True,
+        journal_entry__deleted_at__isnull=True,
+        journal_entry__date__gte=from_date,
+        journal_entry__date__lte=to_date,
+    ).select_related("journal_entry", "account")
+
+    prior_queryset = None
+    if ledger_type == "supplier":
+        party_filter = {
+            "people_type": "Supplier",
+            "people_name": ledger_key["business_name"],
+        }
+        queryset = queryset.filter(**party_filter)
+        prior_queryset = _party_lines_queryset(
+            tenant_ids, "Supplier", ledger_key["business_name"]
+        )
+    elif ledger_type == "customer":
+        party_filter = {
+            "people_type": "Customer",
+            "people_name": ledger_key["business_name"],
+        }
+        queryset = queryset.filter(**party_filter)
+        prior_queryset = _party_lines_queryset(
+            tenant_ids, "Customer", ledger_key["business_name"]
+        )
+    else:
+        accounts = Account.objects.filter(
+            tenant_id__in=tenant_ids,
+            code=ledger_key["code"],
+            deleted_at__isnull=True,
+        ).values_list("id", flat=True)
+        queryset = queryset.filter(account_id__in=list(accounts))
+        prior_queryset = JournalLine.objects.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+            journal_entry__deleted_at__isnull=True,
+            account_id__in=list(accounts),
+        )
+
+    rows = []
+    journal_net = _journal_net_before(prior_queryset, from_date)
+    if journal_net != 0:
+        # GL view: positive net → debit brought forward, negative → credit.
+        bf_debit = _money(max(Decimal("0.00"), journal_net))
+        bf_credit = _money(max(Decimal("0.00"), -journal_net))
+        rows.append(
+            _opening_balance_row(
+                from_date,
+                bf_debit,
+                bf_credit,
+                invert_for_party=False,
+                show_tenant=show_tenant,
+            )
+        )
+
+    rows.extend([_serialize_line(line, show_tenant=show_tenant) for line in queryset])
+    rows.sort(key=lambda row: (row["date"], row["document_type"], row["id"]))
+
+    total_debit = sum(Decimal(row["debit"]) for row in rows)
+    total_credit = sum(Decimal(row["credit"]) for row in rows)
+
+    return {
+        "title": title,
+        "rows": rows,
+        "total_debit": str(_money(total_debit)),
+        "total_credit": str(_money(total_credit)),
+    }
+
+
+def build_party_ledger_report(
+    tenant_ids,
+    partner_type,
+    partner_name,
+    from_date=None,
+    to_date=None,
+):
+    """
+    Party statement for a customer or supplier.
+
+    Includes Opening Balance journals and a brought-forward opening row when
+    from_date excludes earlier activity (including party opening accounts).
+    """
+    people_type = "Customer" if partner_type == "customer" else "Supplier"
+    if partner_type == "customer":
+        summary_labels = [
+            "Opening Balance",
+            "Sales Invoice",
+            "Sales Return",
+            "Bank Receipt",
+            "Journal Voucher",
+        ]
+    else:
+        summary_labels = [
+            "Opening Balance",
+            "Purchase Invoice",
+            "Purchase Return",
+            "Bank Payment",
+            "Journal Voucher",
+        ]
+
+    base_queryset = _party_lines_queryset(tenant_ids, people_type, partner_name)
+    queryset = base_queryset
+    if from_date:
+        queryset = queryset.filter(journal_entry__date__gte=from_date)
+    if to_date:
+        queryset = queryset.filter(journal_entry__date__lte=to_date)
+
+    rows = []
+    document_totals = {label: Decimal("0.00") for label in summary_labels}
+    total_debit = Decimal("0.00")
+    total_credit = Decimal("0.00")
+    running_balance = Decimal("0.00")
+
+    def _accumulate_row(row):
+        nonlocal total_debit, total_credit, running_balance
+        display_debit = _money(row["debit"])
+        display_credit = _money(row["credit"])
+        document_type = row["document_type"] or "Journal Voucher"
+        if document_type in document_totals:
+            document_totals[document_type] += display_debit + display_credit
+        total_debit += display_debit
+        total_credit += display_credit
+        # Running remaining: customer AR = credit − debit; supplier AP = debit − credit
+        # (party-statement sides after control-account invert).
+        if partner_type == "customer":
+            running_balance = _money(running_balance + display_credit - display_debit)
+        else:
+            running_balance = _money(running_balance + display_debit - display_credit)
+        row["balance"] = str(running_balance)
+        rows.append(row)
+
+    if from_date:
+        journal_net = _journal_net_before(base_queryset, from_date)
+        if journal_net != 0:
+            # Invert to party-statement side: customer receivable → credit,
+            # supplier payable → debit (matching control-account journal invert).
+            bf_journal_debit = _money(max(Decimal("0.00"), journal_net))
+            bf_journal_credit = _money(max(Decimal("0.00"), -journal_net))
+            _accumulate_row(
+                _opening_balance_row(
+                    from_date,
+                    bf_journal_debit,
+                    bf_journal_credit,
+                    invert_for_party=True,
+                )
+            )
+
+    for line in queryset.order_by(
+        "journal_entry__date", "journal_entry__reference", "created_at"
+    ):
+        entry = line.journal_entry
+        # Party ledger is shown from the party statement perspective,
+        # so we invert the control-account journal direction.
+        display_debit = _money(line.credit)
+        display_credit = _money(line.debit)
+        _accumulate_row(
+            {
+                "id": entry.reference,
+                "document_type": entry.document_type or "Journal Voucher",
+                "date": entry.date.isoformat(),
+                "remarks": line.line_description or entry.description or "",
+                "debit": str(display_debit),
+                "credit": str(display_credit),
+            }
+        )
+
+    if partner_type == "customer":
+        grand_total = _money(
+            document_totals.get("Opening Balance", Decimal("0.00"))
+            + document_totals.get("Sales Invoice", Decimal("0.00"))
+            - document_totals.get("Sales Return", Decimal("0.00"))
+            - document_totals.get("Bank Receipt", Decimal("0.00"))
+        )
+    else:
+        grand_total = _money(
+            document_totals.get("Opening Balance", Decimal("0.00"))
+            + document_totals.get("Purchase Invoice", Decimal("0.00"))
+            - document_totals.get("Purchase Return", Decimal("0.00"))
+            - document_totals.get("Bank Payment", Decimal("0.00"))
+        )
+
+    return {
+        "rows": rows,
+        "summary": {
+            "document_totals": [
+                {
+                    "label": label,
+                    "amount": str(_money(document_totals.get(label, Decimal("0.00")))),
+                }
+                for label in summary_labels
+            ],
+            "grand_total": str(grand_total),
+            "closing_balance": str(running_balance),
+            "total_debit": str(_money(total_debit)),
+            "total_credit": str(_money(total_credit)),
+        },
+    }
+
+
+def _balance_for_account(account, debit_total, credit_total):
+    if account.account_nature == Account.AccountNature.DEBIT:
+        return _money(debit_total - credit_total)
+    return _money(credit_total - debit_total)
+
+
+def _profit_and_loss_contribution(account, debit_total, credit_total):
+    balance = _balance_for_account(account, debit_total, credit_total)
+    if account.account_nature == Account.AccountNature.CREDIT:
+        return balance
+    return _money(balance * Decimal("-1"))
+
+
+def _expand_accounts_with_display_parents(accounts, group):
+    """Include missing parent tiers so inactive header accounts still appear in reports."""
+    scoped_accounts = [account for account in accounts if account.account_group == group]
+    known_ids = {account.id for account in scoped_accounts}
+    extra_parents = []
+
+    for account in list(scoped_accounts):
+        parent_id = account.parent_id
+        while parent_id and parent_id not in known_ids:
+            parent = (
+                Account.objects.filter(
+                    id=parent_id,
+                    account_group=group,
+                    deleted_at__isnull=True,
+                )
+                .first()
+            )
+            if not parent:
+                break
+            extra_parents.append(parent)
+            known_ids.add(parent.id)
+            parent_id = parent.parent_id
+
+    return scoped_accounts + extra_parents
+
+
+def _build_balance_section(accounts, balance_map, group):
+    scoped_accounts = _expand_accounts_with_display_parents(accounts, group)
+    node_map = {}
+    roots = []
+
+    for account in scoped_accounts:
+        node_map[account.id] = {
+            "id": str(account.id),
+            "code": account.code,
+            "name": account.name,
+            "level": account.level,
+            "is_postable": account.is_postable,
+            "is_synthetic": False,
+            "direct_balance": balance_map.get(account.id, Decimal("0.00")),
+            "children": [],
+        }
+
+    for account in scoped_accounts:
+        node = node_map[account.id]
+        if account.parent_id and account.parent_id in node_map:
+            node_map[account.parent_id]["children"].append(node)
+        else:
+            roots.append(node)
+
+    roots.sort(key=lambda item: item["code"])
+
+    def finalize(node):
+        node["children"].sort(key=lambda item: item["code"])
+        children_total = sum((finalize(child) for child in node["children"]), Decimal("0.00"))
+        total_balance = _money(node["direct_balance"] + children_total)
+        node["balance"] = total_balance
+        node["display_balance"] = str(total_balance)
+        return total_balance
+
+    for root in roots:
+        finalize(root)
+
+    flat_rows = []
+
+    def flatten(node, depth=0):
+        flat_rows.append(
+            {
+                "id": node["id"],
+                "code": node["code"],
+                "name": node["name"],
+                "level": node["level"],
+                "depth": depth,
+                "is_postable": node["is_postable"],
+                "is_synthetic": node["is_synthetic"],
+                "balance": node["display_balance"],
+            }
+        )
+        for child in node["children"]:
+            flatten(child, depth + 1)
+
+    for root in roots:
+        flatten(root)
+
+    section_total = _money(
+        sum(Decimal(row["balance"]) for row in flat_rows if row["depth"] == 0)
+    )
+
+    return {
+        "rows": flat_rows,
+        "total": str(section_total),
+    }
+
+
+def build_profit_and_loss_report(tenant_ids, from_date, to_date):
+    """Profit & Loss (income statement) for a date range.
+
+    Net Profit = Revenue - COGS - Expenses - Tax - Purchases, which keeps the
+    figure consistent with the Balance Sheet's "unclosed profit/loss" line.
+    """
+    pl_groups = [
+        Account.AccountGroup.REVENUE,
+        Account.AccountGroup.COGS,
+        Account.AccountGroup.EXPENSE,
+        Account.AccountGroup.TAX,
+        Account.AccountGroup.PURCHASE,
+    ]
+
+    accounts = [
+        account
+        for account in _accounts_for_balance_reports(tenant_ids, to_date)
+        if account.account_group in pl_groups
+    ]
+
+    account_ids = [account.id for account in accounts]
+    line_totals = _journal_line_totals_for_accounts(
+        tenant_ids,
+        account_ids,
+        from_date=from_date,
+        to_date=to_date,
+    )
+
+    balance_map = {}
+    for account in accounts:
+        totals = line_totals.get(
+            account.id,
+            {"debit": Decimal("0.00"), "credit": Decimal("0.00")},
+        )
+        balance_map[account.id] = _balance_for_account(
+            account,
+            totals["debit"],
+            totals["credit"],
+        )
+
+    revenue = _build_balance_section(accounts, balance_map, Account.AccountGroup.REVENUE)
+    cogs = _build_balance_section(accounts, balance_map, Account.AccountGroup.COGS)
+    expense = _build_balance_section(accounts, balance_map, Account.AccountGroup.EXPENSE)
+    tax = _build_balance_section(accounts, balance_map, Account.AccountGroup.TAX)
+    purchase = _build_balance_section(accounts, balance_map, Account.AccountGroup.PURCHASE)
+
+    total_revenue = _money(revenue["total"])
+    total_cogs = _money(cogs["total"])
+    total_expense = _money(expense["total"])
+    total_tax = _money(tax["total"])
+    total_purchase = _money(purchase["total"])
+    gross_profit = _money(total_revenue - total_cogs)
+    total_operating = _money(total_expense + total_tax + total_purchase)
+    net_profit = _money(gross_profit - total_operating)
+
+    return {
+        "from_date": from_date.isoformat(),
+        "to_date": to_date.isoformat(),
+        "revenue": revenue,
+        "cogs": cogs,
+        "expense": expense,
+        "tax": tax,
+        "purchase": purchase,
+        "summary": {
+            "total_revenue": str(total_revenue),
+            "total_cogs": str(total_cogs),
+            "gross_profit": str(gross_profit),
+            "total_expense": str(total_expense),
+            "total_tax": str(total_tax),
+            "total_purchase": str(total_purchase),
+            "total_operating": str(total_operating),
+            "net_profit": str(net_profit),
+            "is_profit": net_profit >= Decimal("0.00"),
+        },
+    }
+
+
+def build_balance_sheet_report(tenant_ids, as_of_date):
+    accounts = _accounts_for_balance_reports(tenant_ids, as_of_date)
+
+    account_ids = [account.id for account in accounts]
+    line_totals = _journal_line_totals_for_accounts(
+        tenant_ids,
+        account_ids,
+        as_of_date=as_of_date,
+    )
+
+    balance_map = {}
+    for account in accounts:
+        totals = line_totals.get(
+            account.id,
+            {"debit": Decimal("0.00"), "credit": Decimal("0.00")},
+        )
+        balance_map[account.id] = _balance_for_account(
+            account,
+            totals["debit"],
+            totals["credit"],
+        )
+
+    pl_report = build_profit_and_loss_report(
+        tenant_ids,
+        date(1900, 1, 1),
+        as_of_date,
+    )
+    unclosed_profit_loss = _money(pl_report["summary"]["net_profit"])
+    journal_integrity = _raw_journal_totals(tenant_ids, as_of_date=as_of_date)
+
+    assets = _build_balance_section(accounts, balance_map, Account.AccountGroup.ASSET)
+    liabilities = _build_balance_section(accounts, balance_map, Account.AccountGroup.LIABILITY)
+    equity = _build_balance_section(accounts, balance_map, Account.AccountGroup.EQUITY)
+
+    if unclosed_profit_loss != Decimal("0.00"):
+        equity_rows = list(equity["rows"])
+        equity_rows.append(
+            {
+                "id": "unclosed-profit-loss",
+                "code": "",
+                "name": "Unclosed Profit / Loss",
+                "level": 2,
+                "depth": 1,
+                "is_postable": False,
+                "is_synthetic": True,
+                "balance": str(unclosed_profit_loss),
+            }
+        )
+        equity = {**equity, "rows": equity_rows}
+
+    total_assets = _money(assets["total"])
+    total_liabilities = _money(liabilities["total"])
+    total_equity = _money(equity["total"])
+    # Current-period (unclosed) profit/loss belongs to the owners until it is
+    # closed into Retained Earnings, so it must sit on the equity side for the
+    # accounting equation (Assets = Liabilities + Equity + Net Income) to hold.
+    total_liabilities_and_equity = _money(
+        total_liabilities + total_equity + unclosed_profit_loss
+    )
+    difference = _money(total_assets - total_liabilities_and_equity)
+
+    return {
+        "as_of_date": as_of_date.isoformat(),
+        "assets": assets,
+        "liabilities": liabilities,
+        "equity": equity,
+        "summary": {
+            "total_assets": str(total_assets),
+            "total_liabilities": str(total_liabilities),
+            "total_equity": str(total_equity),
+            "total_liabilities_and_equity": str(total_liabilities_and_equity),
+            "unclosed_profit_loss": str(unclosed_profit_loss),
+            "difference": str(difference),
+            "is_balanced": difference == Decimal("0.00"),
+            "journal_integrity": {
+                "total_debit": str(journal_integrity["total_debit"]),
+                "total_credit": str(journal_integrity["total_credit"]),
+                "difference": str(journal_integrity["difference"]),
+                "is_balanced": journal_integrity["difference"] == Decimal("0.00"),
+            },
+        },
+    }
+
+
+AGING_BUCKET_KEYS = (
+    "current",
+    "days_1_30",
+    "days_31_60",
+    "days_61_90",
+    "days_91_120",
+    "over_120",
+)
+
+AGING_BUCKET_LABELS = {
+    "current": "Current",
+    "days_1_30": "1–30 Days",
+    "days_31_60": "31–60 Days",
+    "days_61_90": "61–90 Days",
+    "days_91_120": "91–120 Days",
+    "over_120": "Over 120 Days",
+}
+
+
+def _empty_aging_buckets():
+    return {key: Decimal("0.00") for key in AGING_BUCKET_KEYS}
+
+
+def _aging_bucket_for_days(days_overdue):
+    if days_overdue <= 0:
+        return "current"
+    if days_overdue <= 30:
+        return "days_1_30"
+    if days_overdue <= 60:
+        return "days_31_60"
+    if days_overdue <= 90:
+        return "days_61_90"
+    if days_overdue <= 120:
+        return "days_91_120"
+    return "over_120"
+
+
+def _dimension_name_map(tenant_ids):
+    return {
+        row["code"]: row["name"]
+        for row in Dimension.objects.filter(code__in=tenant_ids).values("code", "name")
+    }
+
+
+def _allocated_invoice_amount(invoice, amount, scoped_line_total):
+    if not invoice.gross_amount:
+        return Decimal("0.00")
+    return _money((_money(amount) * _money(scoped_line_total)) / invoice.gross_amount)
+
+
+def _sales_invoice_line_totals(invoice, tenant_ids):
+    return {
+        row["tenant_id"]: _money(row["total"])
+        for row in invoice.lines.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+        )
+        .values("tenant_id")
+        .annotate(total=Coalesce(Sum("total_amount"), Decimal("0.00")))
+    }
+
+
+def _purchase_invoice_line_totals(invoice, tenant_ids):
+    return {
+        row["tenant_id"]: _money(row["total"])
+        for row in invoice.lines.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+        )
+        .values("tenant_id")
+        .annotate(total=Coalesce(Sum("total_amount"), Decimal("0.00")))
+    }
+
+
+def _party_opening_document_number(opening_balance):
+    from accounts.journal import _party_opening_reference
+
+    return _party_opening_reference(opening_balance)
+
+
+def _ensure_aging_party_row(party_map, *, party, tenant_id, dimension_names):
+    party_id = str(party.id)
+    party_key = (tenant_id, party_id)
+    if party_key not in party_map:
+        party_map[party_key] = {
+            "party_id": party_id,
+            "party_name": party.business_name or party.name or "",
+            "tenant_id": tenant_id,
+            "dimension_name": dimension_names.get(tenant_id, tenant_id),
+            "buckets": _empty_aging_buckets(),
+            "total": Decimal("0.00"),
+            "invoice_count": 0,
+        }
+    return party_map[party_key]
+
+
+def _add_aging_balance(
+    *,
+    party_map,
+    bucket_totals,
+    detail_rows,
+    party,
+    tenant_id,
+    dimension_names,
+    document_id,
+    document_number,
+    document_date,
+    due_date,
+    basis_date,
+    as_of_date,
+    net_amount,
+    settled_amount,
+    balance,
+):
+    if balance <= 0:
+        return Decimal("0.00")
+
+    days_overdue = max(0, (as_of_date - basis_date).days)
+    bucket = _aging_bucket_for_days(days_overdue)
+    party_row = _ensure_aging_party_row(
+        party_map,
+        party=party,
+        tenant_id=tenant_id,
+        dimension_names=dimension_names,
+    )
+    party_row["buckets"][bucket] = _money(party_row["buckets"][bucket] + balance)
+    party_row["total"] = _money(party_row["total"] + balance)
+    party_row["invoice_count"] += 1
+    bucket_totals[bucket] = _money(bucket_totals[bucket] + balance)
+
+    detail_rows.append(
+        {
+            "invoice_id": str(document_id),
+            "document_number": document_number,
+            "party_id": party_row["party_id"],
+            "party_name": party_row["party_name"],
+            "tenant_id": tenant_id,
+            "dimension_name": party_row["dimension_name"],
+            "invoice_date": document_date.isoformat() if document_date else "",
+            "due_date": due_date.isoformat() if due_date else "",
+            "aging_basis_date": basis_date.isoformat(),
+            "days_overdue": days_overdue,
+            "bucket": bucket,
+            "bucket_label": AGING_BUCKET_LABELS[bucket],
+            "net_amount": str(_money(net_amount)),
+            "settled_amount": str(_money(settled_amount)),
+            "balance_amount": str(balance),
+        }
+    )
+    return balance
+
+
+def _append_opening_balances_to_aging(
+    *,
+    tenant_ids,
+    as_of_date,
+    party_type,
+    party_attr,
+    financials_fn,
+    settled_key,
+    dimension_names,
+    party_map,
+    bucket_totals,
+    detail_rows,
+):
+    """Include unpaid party opening balances in AR/AP aging (same as party ledger)."""
+    from inventory.models import PartyOpeningBalance
+
+    openings = (
+        PartyOpeningBalance.objects.filter(
+            tenant_id__in=tenant_ids,
+            party_type=party_type,
+            deleted_at__isnull=True,
+        )
+        .select_related(party_attr)
+        .order_by("date", "created_at")
+    )
+
+    added = Decimal("0.00")
+    for opening in openings:
+        party = getattr(opening, party_attr, None)
+        if party is None:
+            continue
+
+        financials = financials_fn(opening)
+        balance = _money(financials.get("balance_amount", 0))
+        if balance <= 0:
+            continue
+
+        net_amount = _money(
+            financials.get("opening_amount", financials.get("net_amount", 0))
+        )
+        settled_amount = _money(financials.get(settled_key, 0))
+        added = _money(
+            added
+            + _add_aging_balance(
+                party_map=party_map,
+                bucket_totals=bucket_totals,
+                detail_rows=detail_rows,
+                party=party,
+                tenant_id=opening.tenant_id,
+                dimension_names=dimension_names,
+                document_id=opening.id,
+                document_number=_party_opening_document_number(opening),
+                document_date=opening.date,
+                due_date=None,
+                basis_date=opening.date,
+                as_of_date=as_of_date,
+                net_amount=net_amount,
+                settled_amount=settled_amount,
+                balance=balance,
+            )
+        )
+    return added
+
+
+def _build_invoice_aging_report(
+    *,
+    tenant_ids,
+    as_of_date,
+    invoice_queryset,
+    party_attr,
+    financials_fn,
+    line_totals_fn,
+    settled_keys,
+    report_type,
+    opening_party_type=None,
+    opening_financials_fn=None,
+    opening_settled_key=None,
+):
+    """
+    Build AR/AP aging from unpaid invoice balances plus unpaid party opening balances.
+    Invoice aging uses due_date when set, otherwise invoice date.
+    Opening balances age from their opening date.
+    """
+    dimension_names = _dimension_name_map(tenant_ids)
+    bucket_totals = _empty_aging_buckets()
+    total_outstanding = Decimal("0.00")
+    detail_rows = []
+    party_map = {}
+
+    for invoice in invoice_queryset.select_related(party_attr).prefetch_related("lines"):
+        financials = financials_fn(invoice)
+        line_totals = line_totals_fn(invoice, tenant_ids)
+        if not line_totals:
+            continue
+
+        party = getattr(invoice, party_attr)
+        basis_date = invoice.due_date or invoice.date
+        for line_tenant_id, scoped_line_total in line_totals.items():
+            net_amount = _allocated_invoice_amount(
+                invoice,
+                financials["net_amount"],
+                scoped_line_total,
+            )
+            settled_amount = sum(
+                _allocated_invoice_amount(invoice, financials.get(key, 0), scoped_line_total)
+                for key in settled_keys
+            )
+            balance = max(_money(net_amount - settled_amount), Decimal("0.00"))
+            total_outstanding = _money(
+                total_outstanding
+                + _add_aging_balance(
+                    party_map=party_map,
+                    bucket_totals=bucket_totals,
+                    detail_rows=detail_rows,
+                    party=party,
+                    tenant_id=line_tenant_id,
+                    dimension_names=dimension_names,
+                    document_id=invoice.id,
+                    document_number=invoice.invoice_number,
+                    document_date=invoice.date,
+                    due_date=invoice.due_date,
+                    basis_date=basis_date,
+                    as_of_date=as_of_date,
+                    net_amount=net_amount,
+                    settled_amount=settled_amount,
+                    balance=balance,
+                )
+            )
+
+    if opening_party_type and opening_financials_fn and opening_settled_key:
+        total_outstanding = _money(
+            total_outstanding
+            + _append_opening_balances_to_aging(
+                tenant_ids=tenant_ids,
+                as_of_date=as_of_date,
+                party_type=opening_party_type,
+                party_attr=party_attr,
+                financials_fn=opening_financials_fn,
+                settled_key=opening_settled_key,
+                dimension_names=dimension_names,
+                party_map=party_map,
+                bucket_totals=bucket_totals,
+                detail_rows=detail_rows,
+            )
+        )
+
+    party_rows = sorted(
+        party_map.values(),
+        key=lambda row: (row["total"], row["party_name"]),
+        reverse=True,
+    )
+    for row in party_rows:
+        row["buckets"] = {key: str(row["buckets"][key]) for key in AGING_BUCKET_KEYS}
+        row["total"] = str(row["total"])
+
+    detail_rows.sort(
+        key=lambda row: (row["days_overdue"], row["party_name"], row["document_number"]),
+        reverse=True,
+    )
+
+    return {
+        "report_type": report_type,
+        "as_of_date": as_of_date.isoformat(),
+        "buckets": [
+            {"key": key, "label": AGING_BUCKET_LABELS[key]} for key in AGING_BUCKET_KEYS
+        ],
+        "summary": {
+            "total_outstanding": str(total_outstanding),
+            "bucket_totals": {key: str(bucket_totals[key]) for key in AGING_BUCKET_KEYS},
+            "party_count": len(party_rows),
+            "invoice_count": len(detail_rows),
+        },
+        "party_rows": party_rows,
+        "detail_rows": detail_rows,
+    }
+
+
+def build_receivable_aging_report(tenant_ids, as_of_date):
+    from inventory.models import PartyOpeningBalance
+    from sales.models import SalesInvoice
+    from sales.services import (
+        get_customer_opening_balance_financials,
+        get_sales_invoice_financials,
+    )
+
+    queryset = (
+        SalesInvoice.objects.filter(deleted_at__isnull=True)
+        .filter(Q(tenant_id__in=tenant_ids) | Q(lines__tenant_id__in=tenant_ids))
+        .distinct()
+        .order_by("date", "invoice_number")
+    )
+
+    return _build_invoice_aging_report(
+        tenant_ids=tenant_ids,
+        as_of_date=as_of_date,
+        invoice_queryset=queryset,
+        party_attr="customer",
+        financials_fn=get_sales_invoice_financials,
+        line_totals_fn=_sales_invoice_line_totals,
+        settled_keys=("returned_amount", "received_amount"),
+        report_type="receivable",
+        opening_party_type=PartyOpeningBalance.PartyType.CUSTOMER,
+        opening_financials_fn=get_customer_opening_balance_financials,
+        opening_settled_key="received_amount",
+    )
+
+
+def build_payable_aging_report(tenant_ids, as_of_date):
+    from inventory.models import PartyOpeningBalance
+    from purchase.models import PurchaseInvoice
+    from purchase.services import (
+        get_purchase_invoice_financials,
+        get_supplier_opening_balance_financials,
+    )
+
+    queryset = (
+        PurchaseInvoice.objects.filter(deleted_at__isnull=True)
+        .filter(Q(tenant_id__in=tenant_ids) | Q(lines__tenant_id__in=tenant_ids))
+        .distinct()
+        .order_by("date", "invoice_number")
+    )
+
+    return _build_invoice_aging_report(
+        tenant_ids=tenant_ids,
+        as_of_date=as_of_date,
+        invoice_queryset=queryset,
+        party_attr="supplier",
+        financials_fn=get_purchase_invoice_financials,
+        line_totals_fn=_purchase_invoice_line_totals,
+        settled_keys=("returned_amount", "paid_amount"),
+        report_type="payable",
+        opening_party_type=PartyOpeningBalance.PartyType.SUPPLIER,
+        opening_financials_fn=get_supplier_opening_balance_financials,
+        opening_settled_key="paid_amount",
+    )
+
+
+def build_sales_report(
+    tenant_ids,
+    from_date,
+    to_date,
+    customer_id=None,
+    product_id=None,
+    salesman_id=None,
+    salesman_ids=None,
+    warehouse_id=None,
+):
+    from sales.models import SalesBankReceiptLine, SalesInvoice, SalesInvoiceLine, SalesReturn
+    from sales.services import get_sales_invoice_financials
+
+    dimension_names = _dimension_name_map(tenant_ids)
+    line_queryset = SalesInvoiceLine.objects.filter(
+        deleted_at__isnull=True,
+        tenant_id__in=tenant_ids,
+    ).select_related("product", "product__unit")
+
+    invoices = (
+        SalesInvoice.objects.filter(
+            deleted_at__isnull=True,
+            date__gte=from_date,
+            date__lte=to_date,
+        )
+        .filter(Q(tenant_id__in=tenant_ids) | Q(lines__tenant_id__in=tenant_ids))
+        .distinct()
+        .select_related("customer", "warehouse", "salesman", "sales_order")
+        .prefetch_related(Prefetch("lines", queryset=line_queryset))
+        .order_by("date", "invoice_number")
+    )
+
+    if customer_id:
+        invoices = invoices.filter(customer_id=customer_id)
+    if salesman_id:
+        invoices = invoices.filter(salesman_id=salesman_id)
+    elif salesman_ids:
+        invoices = invoices.filter(salesman_id__in=salesman_ids)
+    if warehouse_id:
+        invoices = invoices.filter(warehouse_id=warehouse_id)
+    if product_id:
+        invoices = invoices.filter(lines__product_id=product_id, lines__deleted_at__isnull=True).distinct()
+
+    invoice_rows = []
+    product_rows_map = {}
+    customer_rows_map = {}
+    salesman_rows_map = {}
+    warehouse_rows_map = {}
+    dimension_rows_map = {}
+    monthly_rows_map = defaultdict(
+        lambda: {
+            "invoice_count": 0,
+            "quantity": Decimal("0.00"),
+            "gross_amount": Decimal("0.00"),
+            "line_discount": Decimal("0.00"),
+            "line_net_sales": Decimal("0.00"),
+            "invoice_discount": Decimal("0.00"),
+            "invoice_net_sales": Decimal("0.00"),
+            "returned_amount": Decimal("0.00"),
+            "received_amount": Decimal("0.00"),
+            "balance_amount": Decimal("0.00"),
+            "cost_total": Decimal("0.00"),
+            "profit": Decimal("0.00"),
+        }
+    )
+
+    summary = {
+        "invoice_count": 0,
+        "customer_count": set(),
+        "product_count": set(),
+        "quantity": Decimal("0.00"),
+        "gross_amount": Decimal("0.00"),
+        "line_discount": Decimal("0.00"),
+        "line_net_sales": Decimal("0.00"),
+        "invoice_discount": Decimal("0.00"),
+        "invoice_net_sales": Decimal("0.00"),
+        "returned_amount": Decimal("0.00"),
+        "received_amount": Decimal("0.00"),
+        "balance_amount": Decimal("0.00"),
+        "cost_total": Decimal("0.00"),
+        "profit": Decimal("0.00"),
+        "salesman_commission": Decimal("0.00"),
+    }
+
+    def add_group_row(map_obj, key, base):
+        if key not in map_obj:
+            map_obj[key] = {
+                **base,
+                "invoice_count": 0,
+                "quantity": Decimal("0.00"),
+                "gross_amount": Decimal("0.00"),
+                "line_discount": Decimal("0.00"),
+                "line_net_sales": Decimal("0.00"),
+                "invoice_net_sales": Decimal("0.00"),
+                "returned_amount": Decimal("0.00"),
+                "received_amount": Decimal("0.00"),
+                "balance_amount": Decimal("0.00"),
+                "cost_total": Decimal("0.00"),
+                "profit": Decimal("0.00"),
+            }
+        return map_obj[key]
+
+    def add_amounts(row, invoice, lines, financials):
+        line_quantity = sum((line.quantity for line in lines), Decimal("0.00"))
+        gross = sum((line.amount for line in lines), Decimal("0.00"))
+        line_discount = sum((line.discount for line in lines), Decimal("0.00"))
+        line_net = sum((line.total_amount for line in lines), Decimal("0.00"))
+        cost_total = sum((line.cost_total for line in lines), Decimal("0.00"))
+        profit = sum((line.profit for line in lines), Decimal("0.00"))
+        invoice_net = (
+            _money((invoice.net_amount * line_net) / invoice.gross_amount)
+            if invoice.gross_amount
+            else Decimal("0.00")
+        )
+        returned_amount = (
+            _money((financials["returned_amount"] * line_net) / invoice.gross_amount)
+            if invoice.gross_amount
+            else Decimal("0.00")
+        )
+        received_amount = (
+            _money((financials["received_amount"] * line_net) / invoice.gross_amount)
+            if invoice.gross_amount
+            else Decimal("0.00")
+        )
+        balance_amount = max(
+            _money(invoice_net - returned_amount - received_amount),
+            Decimal("0.00"),
+        )
+
+        row["invoice_count"] += 1
+        row["quantity"] += line_quantity
+        row["gross_amount"] += gross
+        row["line_discount"] += line_discount
+        row["line_net_sales"] += line_net
+        row["invoice_net_sales"] += invoice_net
+        row["returned_amount"] += returned_amount
+        row["received_amount"] += received_amount
+        row["balance_amount"] += balance_amount
+        row["cost_total"] += cost_total
+        row["profit"] += profit
+
+        return {
+            "quantity": line_quantity,
+            "gross": gross,
+            "line_discount": line_discount,
+            "line_net": line_net,
+            "cost_total": cost_total,
+            "profit": profit,
+            "invoice_net": invoice_net,
+            "returned_amount": returned_amount,
+            "received_amount": received_amount,
+            "balance_amount": balance_amount,
+        }
+
+    invoices = list(invoices)
+    invoice_ids = [invoice.id for invoice in invoices]
+    return_rows = []
+    receipt_rows = []
+
+    for invoice in invoices:
+        scoped_lines = [
+            line
+            for line in invoice.lines.all()
+            if line.tenant_id in tenant_ids
+            if not product_id or str(line.product_id) == str(product_id)
+        ]
+        if not scoped_lines:
+            continue
+
+        financials = get_sales_invoice_financials(invoice)
+        line_totals = add_amounts(
+            {
+                "invoice_count": 0,
+                "quantity": Decimal("0.00"),
+                "gross_amount": Decimal("0.00"),
+                "line_discount": Decimal("0.00"),
+                "line_net_sales": Decimal("0.00"),
+                "invoice_net_sales": Decimal("0.00"),
+                "returned_amount": Decimal("0.00"),
+                "received_amount": Decimal("0.00"),
+                "balance_amount": Decimal("0.00"),
+                "cost_total": Decimal("0.00"),
+                "profit": Decimal("0.00"),
+            },
+            invoice,
+            scoped_lines,
+            financials,
+        )
+
+        summary["invoice_count"] += 1
+        summary["customer_count"].add(str(invoice.customer_id))
+        summary["quantity"] += line_totals["quantity"]
+        summary["gross_amount"] += line_totals["gross"]
+        summary["line_discount"] += line_totals["line_discount"]
+        summary["line_net_sales"] += line_totals["line_net"]
+        summary["invoice_discount"] += invoice.invoice_discount
+        summary["invoice_net_sales"] += line_totals["invoice_net"]
+        summary["returned_amount"] += line_totals["returned_amount"]
+        summary["received_amount"] += line_totals["received_amount"]
+        summary["balance_amount"] += line_totals["balance_amount"]
+        summary["cost_total"] += line_totals["cost_total"]
+        summary["profit"] += line_totals["profit"]
+        summary["salesman_commission"] += invoice.salesman_commission_amount
+
+        for line in scoped_lines:
+            summary["product_count"].add(str(line.product_id))
+            product = line.product
+            row = add_group_row(
+                product_rows_map,
+                str(product.id),
+                {
+                    "product_id": str(product.id),
+                    "sku": product.sku,
+                    "product_name": product.name,
+                    "unit": product.unit.name if product.unit else "",
+                },
+            )
+            row["invoice_count"] += 1
+            row["quantity"] += line.quantity
+            row["gross_amount"] += line.amount
+            row["line_discount"] += line.discount
+            row["line_net_sales"] += line.total_amount
+            row["invoice_net_sales"] += (
+                _money((invoice.net_amount * line.total_amount) / invoice.gross_amount)
+                if invoice.gross_amount
+                else Decimal("0.00")
+            )
+            row["cost_total"] += line.cost_total
+            row["profit"] += line.profit
+
+        customer = invoice.customer
+        customer_row = add_group_row(
+            customer_rows_map,
+            str(customer.id),
+            {"customer_id": str(customer.id), "customer_name": customer.business_name or customer.name},
+        )
+        add_amounts(customer_row, invoice, scoped_lines, financials)
+
+        salesman_key = str(invoice.salesman_id) if invoice.salesman_id else "none"
+        salesman_row = add_group_row(
+            salesman_rows_map,
+            salesman_key,
+            {
+                "salesman_id": str(invoice.salesman_id) if invoice.salesman_id else "",
+                "salesman_code": invoice.salesman.code if invoice.salesman else "",
+                "salesman_name": invoice.salesman.name if invoice.salesman else "No salesman",
+            },
+        )
+        add_amounts(salesman_row, invoice, scoped_lines, financials)
+
+        warehouse = invoice.warehouse
+        warehouse_row = add_group_row(
+            warehouse_rows_map,
+            str(warehouse.id),
+            {"warehouse_id": str(warehouse.id), "warehouse_name": warehouse.name},
+        )
+        add_amounts(warehouse_row, invoice, scoped_lines, financials)
+
+        for dimension_tenant_id in sorted({line.tenant_id for line in scoped_lines}):
+            dimension_lines = [line for line in scoped_lines if line.tenant_id == dimension_tenant_id]
+            dimension_row = add_group_row(
+                dimension_rows_map,
+                dimension_tenant_id,
+                {
+                    "tenant_id": dimension_tenant_id,
+                    "dimension_name": dimension_names.get(dimension_tenant_id, dimension_tenant_id),
+                },
+            )
+            add_amounts(dimension_row, invoice, dimension_lines, financials)
+
+        month_key = invoice.date.replace(day=1).isoformat()
+        month_row = monthly_rows_map[month_key]
+        add_amounts(month_row, invoice, scoped_lines, financials)
+
+        margin = (line_totals["profit"] / line_totals["line_net"] * Decimal("100")) if line_totals["line_net"] else Decimal("0.00")
+        invoice_rows.append(
+            {
+                "invoice_id": str(invoice.id),
+                "invoice_number": invoice.invoice_number,
+                "order_reference": invoice.order_reference,
+                "date": invoice.date.isoformat(),
+                "due_date": invoice.due_date.isoformat() if invoice.due_date else "",
+                "tenant_id": invoice.tenant_id,
+                "dimension_name": dimension_names.get(invoice.tenant_id, invoice.tenant_id),
+                "customer_id": str(invoice.customer_id),
+                "customer_name": customer.business_name or customer.name,
+                "warehouse_name": warehouse.name,
+                "salesman_id": str(invoice.salesman_id) if invoice.salesman_id else "",
+                "salesman_name": invoice.salesman.name if invoice.salesman else "",
+                "line_count": len(scoped_lines),
+                "quantity": str(_money(line_totals["quantity"])),
+                "gross_amount": str(_money(line_totals["gross"])),
+                "line_discount": str(_money(line_totals["line_discount"])),
+                "line_net_sales": str(_money(line_totals["line_net"])),
+                "invoice_discount": str(_money(invoice.invoice_discount)),
+                "invoice_net_sales": str(_money(line_totals["invoice_net"])),
+                "returned_amount": str(_money(line_totals["returned_amount"])),
+                "received_amount": str(_money(line_totals["received_amount"])),
+                "balance_amount": str(_money(line_totals["balance_amount"])),
+                "cost_total": str(_money(line_totals["cost_total"])),
+                "profit": str(_money(line_totals["profit"])),
+                "margin_percent": str(_money(margin)),
+                "salesman_commission": str(_money(invoice.salesman_commission_amount)),
+            }
+        )
+
+    if invoice_ids:
+        returns = (
+            SalesReturn.objects.filter(
+                tenant_id__in=tenant_ids,
+                sales_invoice_id__in=invoice_ids,
+                deleted_at__isnull=True,
+            )
+            .select_related("customer", "sales_invoice")
+            .order_by("date", "return_number")
+        )
+        receipts = (
+            SalesBankReceiptLine.objects.filter(
+                Q(tenant_id__in=tenant_ids) | Q(receipt__tenant_id__in=tenant_ids),
+                sales_invoice_id__in=invoice_ids,
+                deleted_at__isnull=True,
+                receipt__deleted_at__isnull=True,
+            )
+            .select_related(
+                "customer",
+                "sales_invoice",
+                "salesman",
+                "receipt",
+                "bank_account",
+            )
+            .order_by("receipt__date", "receipt__receipt_number", "created_at")
+        )
+        for item in returns:
+            return_rows.append(
+                {
+                    "return_id": str(item.id),
+                    "return_number": item.return_number,
+                    "date": item.date.isoformat(),
+                    "invoice_number": item.sales_invoice.invoice_number,
+                    "customer_name": item.customer.business_name or item.customer.name,
+                    "amount": str(_money(item.gross_amount)),
+                    "remarks": item.remarks,
+                }
+            )
+        for item in receipts:
+            receipt_rows.append(
+                {
+                    "receipt_id": str(item.receipt_id),
+                    "receipt_number": item.receipt.receipt_number,
+                    "date": item.receipt.date.isoformat(),
+                    "invoice_number": item.sales_invoice.invoice_number,
+                    "customer_name": item.customer.business_name or item.customer.name,
+                    "tenant_id": item.tenant_id or item.receipt.tenant_id,
+                    "dimension_name": dimension_names.get(
+                        item.tenant_id or item.receipt.tenant_id,
+                        item.tenant_id or item.receipt.tenant_id,
+                    ),
+                    "salesman_name": item.salesman.name if item.salesman else "",
+                    "bank_account": (
+                        item.bank_account.name if item.bank_account else ""
+                    ),
+                    "amount": str(_money(item.amount)),
+                    "recovery_commission_rate": str(_money(item.recovery_commission_rate)),
+                    "recovery_commission_amount": str(_money(item.recovery_commission_amount)),
+                    "remarks": item.receipt.remarks,
+                }
+            )
+
+    def serialize_group_rows(rows, sort_key="line_net_sales"):
+        serialized = []
+        for row in rows:
+            margin = (row["profit"] / row["line_net_sales"] * Decimal("100")) if row["line_net_sales"] else Decimal("0.00")
+            serialized.append(
+                {
+                    **{
+                        key: value
+                        for key, value in row.items()
+                        if key
+                        not in {
+                            "quantity",
+                            "gross_amount",
+                            "line_discount",
+                            "line_net_sales",
+                            "invoice_net_sales",
+                            "returned_amount",
+                            "received_amount",
+                            "balance_amount",
+                            "cost_total",
+                            "profit",
+                        }
+                    },
+                    "quantity": str(_money(row["quantity"])),
+                    "gross_amount": str(_money(row["gross_amount"])),
+                    "line_discount": str(_money(row["line_discount"])),
+                    "line_net_sales": str(_money(row["line_net_sales"])),
+                    "invoice_net_sales": str(_money(row["invoice_net_sales"])),
+                    "returned_amount": str(_money(row["returned_amount"])),
+                    "received_amount": str(_money(row["received_amount"])),
+                    "balance_amount": str(_money(row["balance_amount"])),
+                    "cost_total": str(_money(row["cost_total"])),
+                    "profit": str(_money(row["profit"])),
+                    "margin_percent": str(_money(margin)),
+                }
+            )
+        if not sort_key:
+            return serialized
+        return sorted(serialized, key=lambda item: Decimal(item.get(sort_key) or "0"), reverse=True)
+
+    net_after_returns = summary["invoice_net_sales"] - summary["returned_amount"]
+    margin = (summary["profit"] / summary["line_net_sales"] * Decimal("100")) if summary["line_net_sales"] else Decimal("0.00")
+
+    return {
+        "from_date": from_date.isoformat(),
+        "to_date": to_date.isoformat(),
+        "filters": {
+            "customer_id": str(customer_id or ""),
+            "product_id": str(product_id or ""),
+            "salesman_id": str(salesman_id or ""),
+            "warehouse_id": str(warehouse_id or ""),
+        },
+        "summary": {
+            "invoice_count": summary["invoice_count"],
+            "customer_count": len(summary["customer_count"]),
+            "product_count": len(summary["product_count"]),
+            "return_count": len(return_rows),
+            "receipt_count": len(receipt_rows),
+            "quantity": str(_money(summary["quantity"])),
+            "gross_amount": str(_money(summary["gross_amount"])),
+            "line_discount": str(_money(summary["line_discount"])),
+            "line_net_sales": str(_money(summary["line_net_sales"])),
+            "invoice_discount": str(_money(summary["invoice_discount"])),
+            "invoice_net_sales": str(_money(summary["invoice_net_sales"])),
+            "returned_amount": str(_money(summary["returned_amount"])),
+            "net_after_returns": str(_money(net_after_returns)),
+            "received_amount": str(_money(summary["received_amount"])),
+            "balance_amount": str(_money(summary["balance_amount"])),
+            "cost_total": str(_money(summary["cost_total"])),
+            "profit": str(_money(summary["profit"])),
+            "margin_percent": str(_money(margin)),
+            "salesman_commission": str(_money(summary["salesman_commission"])),
+        },
+        "invoice_rows": invoice_rows,
+        "product_rows": serialize_group_rows(product_rows_map.values()),
+        "customer_rows": serialize_group_rows(customer_rows_map.values()),
+        "salesman_rows": serialize_group_rows(salesman_rows_map.values()),
+        "warehouse_rows": serialize_group_rows(warehouse_rows_map.values()),
+        "dimension_rows": serialize_group_rows(dimension_rows_map.values()),
+        "monthly_rows": serialize_group_rows(
+            [
+                {"month": month, **values}
+                for month, values in sorted(monthly_rows_map.items())
+            ],
+            sort_key=None,
+        ),
+        "return_rows": return_rows,
+        "receipt_rows": receipt_rows,
+    }
+
+
+def build_salesman_performance_report(
+    tenant_ids,
+    from_date,
+    to_date,
+    salesman_id=None,
+    salesman_ids=None,
+):
+    """
+    Salesman performance for a date range:
+    - Sales commission from invoices dated in the period (with a salesman assigned).
+    - Recovery commission from bank receipts dated in the period on invoiced sales
+      and opening-balance collections (when a salesman is assigned on the receipt line).
+
+    Invoice amounts are allocated to dimensions from invoice line tenant_id (product
+    dimension). Opening-balance receipts use the receipt line tenant_id.
+    """
+    from sales.models import SalesBankReceiptLine, SalesInvoice, SalesInvoiceLine
+    from sales.services import get_sales_invoice_financials
+
+    dimension_names = _dimension_name_map(tenant_ids)
+    all_lines_queryset = SalesInvoiceLine.objects.filter(deleted_at__isnull=True)
+
+    invoices = (
+        SalesInvoice.objects.filter(
+            deleted_at__isnull=True,
+            salesman_id__isnull=False,
+            date__gte=from_date,
+            date__lte=to_date,
+        )
+        .filter(Q(tenant_id__in=tenant_ids) | Q(lines__tenant_id__in=tenant_ids))
+        .distinct()
+        .select_related("salesman", "customer")
+        .prefetch_related(Prefetch("lines", queryset=all_lines_queryset))
+        .order_by("date", "invoice_number")
+    )
+    if salesman_id:
+        invoices = invoices.filter(salesman_id=salesman_id)
+    elif salesman_ids:
+        invoices = invoices.filter(salesman_id__in=salesman_ids)
+
+    invoice_receipt_lines = (
+        SalesBankReceiptLine.objects.filter(
+            deleted_at__isnull=True,
+            receipt__deleted_at__isnull=True,
+            receipt__date__gte=from_date,
+            receipt__date__lte=to_date,
+            sales_invoice__isnull=False,
+            sales_invoice__deleted_at__isnull=True,
+            receipt_against=SalesBankReceiptLine.ReceiptAgainst.INVOICE,
+        )
+        .filter(
+            Q(sales_invoice__tenant_id__in=tenant_ids)
+            | Q(
+                sales_invoice__lines__tenant_id__in=tenant_ids,
+                sales_invoice__lines__deleted_at__isnull=True,
+            )
+        )
+        .filter(Q(salesman_id__isnull=False) | Q(sales_invoice__salesman_id__isnull=False))
+        .select_related(
+            "salesman",
+            "customer",
+            "sales_invoice",
+            "sales_invoice__salesman",
+            "receipt",
+        )
+        .prefetch_related(
+            Prefetch("sales_invoice__lines", queryset=all_lines_queryset),
+        )
+        .distinct()
+        .order_by("receipt__date", "receipt__receipt_number", "created_at")
+    )
+    if salesman_id:
+        invoice_receipt_lines = invoice_receipt_lines.filter(
+            Q(salesman_id=salesman_id)
+            | Q(salesman_id__isnull=True, sales_invoice__salesman_id=salesman_id)
+        )
+    elif salesman_ids:
+        invoice_receipt_lines = invoice_receipt_lines.filter(
+            Q(salesman_id__in=salesman_ids)
+            | Q(salesman_id__isnull=True, sales_invoice__salesman_id__in=salesman_ids)
+        )
+
+    opening_receipt_lines = (
+        SalesBankReceiptLine.objects.filter(
+            deleted_at__isnull=True,
+            receipt__deleted_at__isnull=True,
+            receipt__date__gte=from_date,
+            receipt__date__lte=to_date,
+            salesman_id__isnull=False,
+            receipt_against=SalesBankReceiptLine.ReceiptAgainst.OPENING_BALANCE,
+            party_opening_balance__isnull=False,
+        )
+        .filter(Q(tenant_id__in=tenant_ids) | Q(receipt__tenant_id__in=tenant_ids))
+        .select_related(
+            "salesman",
+            "customer",
+            "receipt",
+            "party_opening_balance",
+        )
+        .distinct()
+        .order_by("receipt__date", "receipt__receipt_number", "created_at")
+    )
+    if salesman_id:
+        opening_receipt_lines = opening_receipt_lines.filter(salesman_id=salesman_id)
+    elif salesman_ids:
+        opening_receipt_lines = opening_receipt_lines.filter(salesman_id__in=salesman_ids)
+
+    def _ensure_salesman_row(salesman, tenant_id):
+        key = (tenant_id, str(salesman.id))
+        if key not in salesman_map:
+            salesman_map[key] = {
+                "salesman_id": str(salesman.id),
+                "code": salesman.code,
+                "name": salesman.name,
+                "tenant_id": tenant_id,
+                "dimension_name": dimension_names.get(tenant_id, tenant_id),
+                "commission_on_sales": str(_money(salesman.commission_on_sales)),
+                "commission_on_recovery": str(_money(salesman.commission_on_recovery)),
+                "invoice_count": 0,
+                "receipt_count": 0,
+                "net_sales": Decimal("0.00"),
+                "sales_commission": Decimal("0.00"),
+                "collected_amount": Decimal("0.00"),
+                "recovery_commission": Decimal("0.00"),
+                "total_commission": Decimal("0.00"),
+            }
+        return salesman_map[key]
+
+    salesman_map = {}
+    invoice_detail_rows = []
+    receipt_detail_rows = []
+    counted_invoice_ids = set()
+    counted_receipt_ids = set()
+
+    total_net_sales = Decimal("0.00")
+    total_sales_commission = Decimal("0.00")
+    total_collected = Decimal("0.00")
+    total_recovery_commission = Decimal("0.00")
+
+    for invoice in invoices:
+        salesman = invoice.salesman
+        dimension_totals = _sales_invoice_line_totals(invoice, tenant_ids)
+        if not dimension_totals:
+            continue
+
+        financials = get_sales_invoice_financials(invoice)
+        counted_invoice_ids.add(invoice.id)
+
+        for dimension_tenant_id, line_total in dimension_totals.items():
+            row = _ensure_salesman_row(salesman, dimension_tenant_id)
+            net_amount = _allocated_invoice_amount(invoice, invoice.net_amount, line_total)
+            sales_commission = _allocated_invoice_amount(
+                invoice,
+                invoice.salesman_commission_amount,
+                line_total,
+            )
+            received_amount = _allocated_invoice_amount(
+                invoice,
+                financials["received_amount"],
+                line_total,
+            )
+            balance_amount = _allocated_invoice_amount(
+                invoice,
+                financials["balance_amount"],
+                line_total,
+            )
+
+            row["invoice_count"] += 1
+            row["net_sales"] = _money(row["net_sales"] + net_amount)
+            row["sales_commission"] = _money(row["sales_commission"] + sales_commission)
+
+            total_net_sales = _money(total_net_sales + net_amount)
+            total_sales_commission = _money(total_sales_commission + sales_commission)
+
+            invoice_detail_rows.append(
+                {
+                    "invoice_id": str(invoice.id),
+                    "invoice_number": invoice.invoice_number,
+                    "invoice_date": invoice.date.isoformat(),
+                    "due_date": invoice.due_date.isoformat() if invoice.due_date else "",
+                    "salesman_id": str(salesman.id),
+                    "salesman_code": salesman.code,
+                    "salesman_name": salesman.name,
+                    "customer_name": invoice.customer.business_name or invoice.customer.name or "",
+                    "tenant_id": dimension_tenant_id,
+                    "dimension_name": row["dimension_name"],
+                    "net_amount": str(net_amount),
+                    "sales_commission_rate": str(_money(invoice.salesman_commission_rate)),
+                    "sales_commission_amount": str(sales_commission),
+                    "received_amount": str(received_amount),
+                    "balance_amount": str(balance_amount),
+                }
+            )
+
+    for receipt_line in invoice_receipt_lines:
+        invoice = receipt_line.sales_invoice
+        salesman = receipt_line.salesman or invoice.salesman
+        if not salesman:
+            continue
+
+        dimension_totals = _sales_invoice_line_totals(invoice, tenant_ids)
+        if not dimension_totals:
+            continue
+
+        counted_receipt_ids.add(receipt_line.receipt_id)
+
+        for dimension_tenant_id, line_total in dimension_totals.items():
+            row = _ensure_salesman_row(salesman, dimension_tenant_id)
+            receipt_amount = _allocated_invoice_amount(invoice, receipt_line.amount, line_total)
+            if receipt_line.salesman_id:
+                recovery_rate = _money(receipt_line.recovery_commission_rate)
+                recovery_commission = _allocated_invoice_amount(
+                    invoice,
+                    receipt_line.recovery_commission_amount,
+                    line_total,
+                )
+            else:
+                recovery_rate = _money(salesman.commission_on_recovery)
+                recovery_commission = (
+                    _money((receipt_amount * recovery_rate) / Decimal("100"))
+                    if recovery_rate > 0
+                    else Decimal("0.00")
+                )
+
+            row["receipt_count"] += 1
+            row["collected_amount"] = _money(row["collected_amount"] + receipt_amount)
+            row["recovery_commission"] = _money(row["recovery_commission"] + recovery_commission)
+
+            total_collected = _money(total_collected + receipt_amount)
+            total_recovery_commission = _money(total_recovery_commission + recovery_commission)
+
+            receipt_detail_rows.append(
+                {
+                    "receipt_id": str(receipt_line.receipt_id),
+                    "receipt_number": receipt_line.receipt.receipt_number,
+                    "receipt_date": receipt_line.receipt.date.isoformat(),
+                    "invoice_id": str(invoice.id),
+                    "invoice_number": invoice.invoice_number,
+                    "invoice_date": invoice.date.isoformat(),
+                    "salesman_id": str(salesman.id),
+                    "salesman_code": salesman.code,
+                    "salesman_name": salesman.name,
+                    "customer_name": (
+                        receipt_line.customer.business_name or receipt_line.customer.name or ""
+                    ),
+                    "tenant_id": dimension_tenant_id,
+                    "dimension_name": row["dimension_name"],
+                    "receipt_amount": str(receipt_amount),
+                    "recovery_commission_rate": str(recovery_rate),
+                    "recovery_commission_amount": str(recovery_commission),
+                }
+            )
+
+    for receipt_line in opening_receipt_lines:
+        salesman = receipt_line.salesman
+        if not salesman:
+            continue
+
+        dimension_tenant_id = (
+            receipt_line.tenant_id
+            or getattr(receipt_line.party_opening_balance, "tenant_id", None)
+            or receipt_line.receipt.tenant_id
+        )
+        if dimension_tenant_id not in tenant_ids:
+            continue
+
+        counted_receipt_ids.add(receipt_line.receipt_id)
+        row = _ensure_salesman_row(salesman, dimension_tenant_id)
+        receipt_amount = _money(receipt_line.amount)
+        recovery_rate = _money(receipt_line.recovery_commission_rate)
+        recovery_commission = _money(receipt_line.recovery_commission_amount)
+        if recovery_commission <= 0 and recovery_rate > 0:
+            recovery_commission = _money((receipt_amount * recovery_rate) / Decimal("100"))
+
+        row["receipt_count"] += 1
+        row["collected_amount"] = _money(row["collected_amount"] + receipt_amount)
+        row["recovery_commission"] = _money(row["recovery_commission"] + recovery_commission)
+
+        total_collected = _money(total_collected + receipt_amount)
+        total_recovery_commission = _money(total_recovery_commission + recovery_commission)
+
+        receipt_detail_rows.append(
+            {
+                "receipt_id": str(receipt_line.receipt_id),
+                "receipt_number": receipt_line.receipt.receipt_number,
+                "receipt_date": receipt_line.receipt.date.isoformat(),
+                "invoice_id": "",
+                "invoice_number": "Opening Balance",
+                "invoice_date": "",
+                "salesman_id": str(salesman.id),
+                "salesman_code": salesman.code,
+                "salesman_name": salesman.name,
+                "customer_name": (
+                    receipt_line.customer.business_name or receipt_line.customer.name or ""
+                ),
+                "tenant_id": dimension_tenant_id,
+                "dimension_name": row["dimension_name"],
+                "receipt_amount": str(receipt_amount),
+                "recovery_commission_rate": str(recovery_rate),
+                "recovery_commission_amount": str(recovery_commission),
+            }
+        )
+
+    salesman_rows = []
+    for row in salesman_map.values():
+        row["total_commission"] = _money(row["sales_commission"] + row["recovery_commission"])
+        salesman_rows.append(
+            {
+                **row,
+                "net_sales": str(row["net_sales"]),
+                "sales_commission": str(row["sales_commission"]),
+                "collected_amount": str(row["collected_amount"]),
+                "recovery_commission": str(row["recovery_commission"]),
+                "total_commission": str(row["total_commission"]),
+            }
+        )
+
+    salesman_rows.sort(
+        key=lambda row: (Decimal(row["total_commission"]), row["name"]),
+        reverse=True,
+    )
+
+    total_commission = _money(total_sales_commission + total_recovery_commission)
+
+    return {
+        "from_date": from_date.isoformat(),
+        "to_date": to_date.isoformat(),
+        "salesman_id": str(salesman_id) if salesman_id else "",
+        "summary": {
+            "salesman_count": len(salesman_rows),
+            "invoice_count": len(counted_invoice_ids),
+            "receipt_count": len(counted_receipt_ids),
+            "total_net_sales": str(total_net_sales),
+            "total_sales_commission": str(total_sales_commission),
+            "total_collected": str(total_collected),
+            "total_recovery_commission": str(total_recovery_commission),
+            "total_commission": str(total_commission),
+        },
+        "salesman_rows": salesman_rows,
+        "invoice_rows": invoice_detail_rows,
+        "receipt_rows": receipt_detail_rows,
+    }
+
+
+def _journal_line_totals_for_accounts(tenant_ids, account_ids, *, as_of_date=None, from_date=None, to_date=None):
+    """Sum journal activity per account.
+
+    Balances are attributed to the account's COA row (account_id), not the
+    journal line's tenant_id. Cross-dimension postings often set line.tenant_id
+    to the source document dimension while the account belongs to another;
+    filtering by line tenant_id drops those amounts and makes the balance sheet
+    appear out of balance.
+    """
+    queryset = JournalLine.objects.filter(
+        deleted_at__isnull=True,
+        journal_entry__deleted_at__isnull=True,
+        account_id__in=account_ids,
+        account__tenant_id__in=tenant_ids,
+    )
+    if as_of_date is not None:
+        queryset = queryset.filter(journal_entry__date__lte=as_of_date)
+    if from_date is not None:
+        queryset = queryset.filter(journal_entry__date__gte=from_date)
+    if to_date is not None:
+        queryset = queryset.filter(journal_entry__date__lte=to_date)
+
+    return {
+        row["account_id"]: {
+            "debit": _money(row["debit"]),
+            "credit": _money(row["credit"]),
+        }
+        for row in queryset.values("account_id").annotate(
+            debit=Coalesce(Sum("debit"), Decimal("0.00")),
+            credit=Coalesce(Sum("credit"), Decimal("0.00")),
+        )
+    }
+
+
+def _trial_balance_columns(account, balance):
+    """Map signed balance to debit/credit presentation columns."""
+    balance = _money(balance)
+    if balance == 0:
+        return Decimal("0.00"), Decimal("0.00")
+    if account.account_nature == Account.AccountNature.DEBIT:
+        if balance > 0:
+            return balance, Decimal("0.00")
+        return Decimal("0.00"), abs(balance)
+    if balance > 0:
+        return Decimal("0.00"), balance
+    return abs(balance), Decimal("0.00")
+
+
+def build_trial_balance_report(tenant_ids, as_of_date):
+    dimension_names = _dimension_name_map(tenant_ids)
+    accounts = _accounts_for_balance_reports(tenant_ids, as_of_date)
+    account_ids = [account.id for account in accounts]
+    line_totals = _journal_line_totals_for_accounts(
+        tenant_ids,
+        account_ids,
+        as_of_date=as_of_date,
+    )
+    journal_integrity = _raw_journal_totals(tenant_ids, as_of_date=as_of_date)
+
+    rows = []
+    total_debit = Decimal("0.00")
+    total_credit = Decimal("0.00")
+
+    for account in accounts:
+        totals = line_totals.get(
+            account.id,
+            {"debit": Decimal("0.00"), "credit": Decimal("0.00")},
+        )
+        balance = _balance_for_account(account, totals["debit"], totals["credit"])
+        debit_balance, credit_balance = _trial_balance_columns(account, balance)
+        if debit_balance == 0 and credit_balance == 0:
+            continue
+
+        total_debit += debit_balance
+        total_credit += credit_balance
+        rows.append(
+            {
+                "account_id": str(account.id),
+                "code": account.code,
+                "name": account.name,
+                "account_group": account.account_group,
+                "tenant_id": account.tenant_id,
+                "dimension_name": dimension_names.get(account.tenant_id, account.tenant_id),
+                "is_postable": account.is_postable,
+                "is_active": account.is_active,
+                "debit_balance": str(debit_balance),
+                "credit_balance": str(credit_balance),
+            }
+        )
+
+    total_debit = _money(total_debit)
+    total_credit = _money(total_credit)
+    difference = _money(total_debit - total_credit)
+
+    return {
+        "as_of_date": as_of_date.isoformat(),
+        "rows": rows,
+        "summary": {
+            "account_count": len(rows),
+            "total_debit": str(total_debit),
+            "total_credit": str(total_credit),
+            "difference": str(difference),
+            "is_balanced": difference == 0,
+            "journal_integrity": {
+                "total_debit": str(journal_integrity["total_debit"]),
+                "total_credit": str(journal_integrity["total_credit"]),
+                "difference": str(journal_integrity["difference"]),
+                "is_balanced": journal_integrity["difference"] == Decimal("0.00"),
+            },
+        },
+    }
+
+
+def build_general_ledger_report(tenant_ids, from_date, to_date):
+    dimension_names = _dimension_name_map(tenant_ids)
+    show_tenant = len(tenant_ids) > 1
+    accounts = list(
+        Account.objects.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+            is_active=True,
+            is_postable=True,
+        ).order_by("code", "tenant_id", "name")
+    )
+    account_ids = [account.id for account in accounts]
+
+    opening_totals = {
+        row["account_id"]: {
+            "debit": _money(row["debit"]),
+            "credit": _money(row["credit"]),
+        }
+        for row in JournalLine.objects.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+            journal_entry__deleted_at__isnull=True,
+            journal_entry__date__lt=from_date,
+            account_id__in=account_ids,
+        )
+        .values("account_id")
+        .annotate(
+            debit=Coalesce(Sum("debit"), Decimal("0.00")),
+            credit=Coalesce(Sum("credit"), Decimal("0.00")),
+        )
+    }
+
+    period_lines = (
+        JournalLine.objects.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+            journal_entry__deleted_at__isnull=True,
+            journal_entry__date__gte=from_date,
+            journal_entry__date__lte=to_date,
+            account_id__in=account_ids,
+        )
+        .select_related("journal_entry", "account")
+        .order_by("account__code", "journal_entry__date", "journal_entry__reference", "created_at")
+    )
+
+    lines_by_account = defaultdict(list)
+    for line in period_lines:
+        lines_by_account[line.account_id].append(line)
+
+    account_sections = []
+    total_debit = Decimal("0.00")
+    total_credit = Decimal("0.00")
+
+    for account in accounts:
+        account_lines = lines_by_account.get(account.id, [])
+        opening_totals_row = opening_totals.get(
+            account.id,
+            {"debit": Decimal("0.00"), "credit": Decimal("0.00")},
+        )
+        opening_balance = _balance_for_account(
+            account,
+            opening_totals_row["debit"],
+            opening_totals_row["credit"],
+        )
+
+        if opening_balance == 0 and not account_lines:
+            continue
+
+        section_rows = []
+        if opening_balance != 0:
+            bf_debit, bf_credit = _trial_balance_columns(account, opening_balance)
+            section_rows.append(
+                {
+                    "id": "BF-OPENING",
+                    "date": from_date.isoformat(),
+                    "reference": "",
+                    "document_type": "Opening Balance",
+                    "remarks": "Brought forward",
+                    "debit": str(bf_debit),
+                    "credit": str(bf_credit),
+                    "tenant_id": account.tenant_id if show_tenant else "",
+                }
+            )
+
+        running_debit = sum((Decimal(row["debit"]) for row in section_rows), Decimal("0.00"))
+        running_credit = sum((Decimal(row["credit"]) for row in section_rows), Decimal("0.00"))
+
+        for line in account_lines:
+            entry = line.journal_entry
+            row = {
+                "id": entry.reference,
+                "date": entry.date.isoformat(),
+                "reference": entry.reference,
+                "document_type": entry.document_type,
+                "remarks": line.line_description or entry.description or "",
+                "debit": str(_money(line.debit)),
+                "credit": str(_money(line.credit)),
+            }
+            if show_tenant:
+                row["tenant_id"] = entry.tenant_id
+            section_rows.append(row)
+            running_debit += _money(line.debit)
+            running_credit += _money(line.credit)
+
+        total_debit += running_debit
+        total_credit += running_credit
+
+        account_sections.append(
+            {
+                "account_id": str(account.id),
+                "code": account.code,
+                "name": account.name,
+                "tenant_id": account.tenant_id,
+                "dimension_name": dimension_names.get(account.tenant_id, account.tenant_id),
+                "opening_balance": str(opening_balance),
+                "rows": section_rows,
+                "total_debit": str(_money(running_debit)),
+                "total_credit": str(_money(running_credit)),
+            }
+        )
+
+    return {
+        "from_date": from_date.isoformat(),
+        "to_date": to_date.isoformat(),
+        "account_sections": account_sections,
+        "summary": {
+            "account_count": len(account_sections),
+            "total_debit": str(_money(total_debit)),
+            "total_credit": str(_money(total_credit)),
+        },
+    }
+
+
+def build_day_book_report(tenant_ids, from_date, to_date):
+    dimension_names = _dimension_name_map(tenant_ids)
+    show_tenant = len(tenant_ids) > 1
+
+    entries = (
+        JournalEntry.objects.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+            date__gte=from_date,
+            date__lte=to_date,
+        )
+        .prefetch_related(
+            Prefetch(
+                "lines",
+                queryset=JournalLine.objects.filter(deleted_at__isnull=True).select_related(
+                    "account"
+                ),
+            )
+        )
+        .order_by("date", "reference", "created_at")
+    )
+
+    entry_rows = []
+    total_debit = Decimal("0.00")
+    total_credit = Decimal("0.00")
+
+    for entry in entries:
+        lines = []
+        entry_debit = Decimal("0.00")
+        entry_credit = Decimal("0.00")
+        for line in entry.lines.all():
+            entry_debit += _money(line.debit)
+            entry_credit += _money(line.credit)
+            lines.append(
+                {
+                    "account_code": line.account.code,
+                    "account_name": line.account.name,
+                    "debit": str(_money(line.debit)),
+                    "credit": str(_money(line.credit)),
+                    "line_description": line.line_description or "",
+                }
+            )
+
+        total_debit += entry_debit
+        total_credit += entry_credit
+        entry_rows.append(
+            {
+                "entry_id": str(entry.id),
+                "date": entry.date.isoformat(),
+                "reference": entry.reference,
+                "document_type": entry.document_type,
+                "description": entry.description or "",
+                "source_type": entry.source_type,
+                "tenant_id": entry.tenant_id,
+                "dimension_name": dimension_names.get(entry.tenant_id, entry.tenant_id),
+                "total_debit": str(_money(entry_debit)),
+                "total_credit": str(_money(entry_credit)),
+                "lines": lines,
+            }
+        )
+
+    return {
+        "from_date": from_date.isoformat(),
+        "to_date": to_date.isoformat(),
+        "entry_rows": entry_rows,
+        "summary": {
+            "entry_count": len(entry_rows),
+            "total_debit": str(_money(total_debit)),
+            "total_credit": str(_money(total_credit)),
+            "is_balanced": _money(total_debit) == _money(total_credit),
+            "show_tenant": show_tenant,
+        },
+    }
+
+
+def build_cash_flow_summary_report(tenant_ids, from_date, to_date):
+    dimension_names = _dimension_name_map(tenant_ids)
+    cash_accounts = list(
+        Account.objects.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+            is_active=True,
+            is_postable=True,
+            account_type__in=[Account.AccountType.BANK, Account.AccountType.CASH],
+        ).order_by("code", "tenant_id", "name")
+    )
+    account_ids = [account.id for account in cash_accounts]
+
+    opening_totals = {
+        row["account_id"]: {
+            "debit": _money(row["debit"]),
+            "credit": _money(row["credit"]),
+        }
+        for row in JournalLine.objects.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+            journal_entry__deleted_at__isnull=True,
+            journal_entry__date__lt=from_date,
+            account_id__in=account_ids,
+        )
+        .values("account_id")
+        .annotate(
+            debit=Coalesce(Sum("debit"), Decimal("0.00")),
+            credit=Coalesce(Sum("credit"), Decimal("0.00")),
+        )
+    }
+
+    period_lines = (
+        JournalLine.objects.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+            journal_entry__deleted_at__isnull=True,
+            journal_entry__date__gte=from_date,
+            journal_entry__date__lte=to_date,
+            account_id__in=account_ids,
+        )
+        .select_related("journal_entry", "account")
+        .order_by("journal_entry__date", "journal_entry__reference", "created_at")
+    )
+
+    opening_balance = Decimal("0.00")
+    total_inflow = Decimal("0.00")
+    total_outflow = Decimal("0.00")
+    account_summaries = []
+    movement_rows = []
+
+    for account in cash_accounts:
+        opening_row = opening_totals.get(
+            account.id,
+            {"debit": Decimal("0.00"), "credit": Decimal("0.00")},
+        )
+        account_opening = _balance_for_account(
+            account,
+            opening_row["debit"],
+            opening_row["credit"],
+        )
+        account_inflow = Decimal("0.00")
+        account_outflow = Decimal("0.00")
+
+        for line in period_lines:
+            if line.account_id != account.id:
+                continue
+            entry = line.journal_entry
+            debit = _money(line.debit)
+            credit = _money(line.credit)
+            account_inflow += debit
+            account_outflow += credit
+            movement_rows.append(
+                {
+                    "date": entry.date.isoformat(),
+                    "reference": entry.reference,
+                    "document_type": entry.document_type,
+                    "account_code": account.code,
+                    "account_name": account.name,
+                    "tenant_id": account.tenant_id,
+                    "dimension_name": dimension_names.get(account.tenant_id, account.tenant_id),
+                    "description": line.line_description or entry.description or "",
+                    "inflow": str(debit),
+                    "outflow": str(credit),
+                    "net": str(_money(debit - credit)),
+                }
+            )
+
+        account_closing = _money(account_opening + account_inflow - account_outflow)
+        opening_balance += account_opening
+        total_inflow += account_inflow
+        total_outflow += account_outflow
+        account_summaries.append(
+            {
+                "account_id": str(account.id),
+                "code": account.code,
+                "name": account.name,
+                "account_type": account.account_type,
+                "tenant_id": account.tenant_id,
+                "dimension_name": dimension_names.get(account.tenant_id, account.tenant_id),
+                "opening_balance": str(_money(account_opening)),
+                "inflow": str(_money(account_inflow)),
+                "outflow": str(_money(account_outflow)),
+                "closing_balance": str(account_closing),
+            }
+        )
+
+    closing_balance = _money(opening_balance + total_inflow - total_outflow)
+
+    return {
+        "from_date": from_date.isoformat(),
+        "to_date": to_date.isoformat(),
+        "account_summaries": account_summaries,
+        "movement_rows": movement_rows,
+        "summary": {
+            "opening_balance": str(_money(opening_balance)),
+            "total_inflow": str(_money(total_inflow)),
+            "total_outflow": str(_money(total_outflow)),
+            "closing_balance": str(closing_balance),
+            "net_change": str(_money(total_inflow - total_outflow)),
+        },
+    }
+
+
+def build_account_statement_report(tenant_ids, account_id, from_date, to_date):
+    account = Account.objects.get(
+        id=account_id,
+        tenant_id__in=tenant_ids,
+        deleted_at__isnull=True,
+        is_postable=True,
+    )
+    ledger = build_ledger_report(
+        tenant_ids=tenant_ids,
+        ledger_type="account",
+        ledger_key={"code": account.code},
+        from_date=from_date,
+        to_date=to_date,
+        title=f"{account.code} - {account.name}",
+    )
+
+    prior = JournalLine.objects.filter(
+        tenant_id__in=tenant_ids,
+        deleted_at__isnull=True,
+        journal_entry__deleted_at__isnull=True,
+        journal_entry__date__lt=from_date,
+        account_id=account.id,
+    ).aggregate(
+        debit=Coalesce(Sum("debit"), Decimal("0.00")),
+        credit=Coalesce(Sum("credit"), Decimal("0.00")),
+    )
+    opening_balance = _balance_for_account(
+        account,
+        _money(prior["debit"]),
+        _money(prior["credit"]),
+    )
+    period_totals = JournalLine.objects.filter(
+        tenant_id__in=tenant_ids,
+        deleted_at__isnull=True,
+        journal_entry__deleted_at__isnull=True,
+        journal_entry__date__gte=from_date,
+        journal_entry__date__lte=to_date,
+        account_id=account.id,
+    ).aggregate(
+        debit=Coalesce(Sum("debit"), Decimal("0.00")),
+        credit=Coalesce(Sum("credit"), Decimal("0.00")),
+    )
+    closing_balance = _balance_for_account(
+        account,
+        _money(prior["debit"]) + _money(period_totals["debit"]),
+        _money(prior["credit"]) + _money(period_totals["credit"]),
+    )
+
+    return {
+        "from_date": from_date.isoformat(),
+        "to_date": to_date.isoformat(),
+        "account_id": str(account.id),
+        "account_code": account.code,
+        "account_name": account.name,
+        "tenant_id": account.tenant_id,
+        "opening_balance": str(opening_balance),
+        "closing_balance": str(closing_balance),
+        "rows": ledger["rows"],
+        "total_debit": ledger["total_debit"],
+        "total_credit": ledger["total_credit"],
+    }
+
+
+def build_comparative_profit_and_loss_report(tenant_ids, from_date, to_date):
+    period_days = (to_date - from_date).days + 1
+    previous_to_date = from_date - timedelta(days=1)
+    previous_from_date = previous_to_date - timedelta(days=period_days - 1)
+
+    current = build_profit_and_loss_report(tenant_ids, from_date, to_date)
+    previous = build_profit_and_loss_report(tenant_ids, previous_from_date, previous_to_date)
+
+    def _summary_key(summary, key):
+        return _money(summary.get(key, Decimal("0.00")))
+
+    current_summary = current["summary"]
+    previous_summary = previous["summary"]
+
+    comparison_rows = [
+        {
+            "label": "Total Revenue",
+            "current": current_summary["total_revenue"],
+            "previous": previous_summary["total_revenue"],
+            "change": str(
+                _money(
+                    _summary_key(current_summary, "total_revenue")
+                    - _summary_key(previous_summary, "total_revenue")
+                )
+            ),
+        },
+        {
+            "label": "Cost of Goods Sold",
+            "current": current_summary["total_cogs"],
+            "previous": previous_summary["total_cogs"],
+            "change": str(
+                _money(
+                    _summary_key(current_summary, "total_cogs")
+                    - _summary_key(previous_summary, "total_cogs")
+                )
+            ),
+        },
+        {
+            "label": "Gross Profit",
+            "current": current_summary["gross_profit"],
+            "previous": previous_summary["gross_profit"],
+            "change": str(
+                _money(
+                    _summary_key(current_summary, "gross_profit")
+                    - _summary_key(previous_summary, "gross_profit")
+                )
+            ),
+        },
+        {
+            "label": "Operating Expenses",
+            "current": current_summary["total_expense"],
+            "previous": previous_summary["total_expense"],
+            "change": str(
+                _money(
+                    _summary_key(current_summary, "total_expense")
+                    - _summary_key(previous_summary, "total_expense")
+                )
+            ),
+        },
+        {
+            "label": "Taxation",
+            "current": current_summary["total_tax"],
+            "previous": previous_summary["total_tax"],
+            "change": str(
+                _money(
+                    _summary_key(current_summary, "total_tax")
+                    - _summary_key(previous_summary, "total_tax")
+                )
+            ),
+        },
+        {
+            "label": "Net Profit / (Loss)",
+            "current": current_summary["net_profit"],
+            "previous": previous_summary["net_profit"],
+            "change": str(
+                _money(
+                    _summary_key(current_summary, "net_profit")
+                    - _summary_key(previous_summary, "net_profit")
+                )
+            ),
+        },
+    ]
+
+    return {
+        "from_date": from_date.isoformat(),
+        "to_date": to_date.isoformat(),
+        "previous_from_date": previous_from_date.isoformat(),
+        "previous_to_date": previous_to_date.isoformat(),
+        "comparison_rows": comparison_rows,
+        "current": current,
+        "previous": previous,
+    }
+
+
+def build_expense_analysis_report(tenant_ids, from_date, to_date):
+    from accounts.models import ExpenseLine
+
+    dimension_names = _dimension_name_map(tenant_ids)
+    expense_lines = (
+        ExpenseLine.objects.filter(
+            deleted_at__isnull=True,
+            expense__deleted_at__isnull=True,
+            expense__date__gte=from_date,
+            expense__date__lte=to_date,
+        )
+        .filter(Q(tenant_id__in=tenant_ids) | Q(expense__tenant_id__in=tenant_ids))
+        .select_related("expense", "expense_account", "bank_account")
+        .order_by("expense__date", "expense__expense_number", "created_at")
+    )
+
+    grouped = {}
+    detail_rows = []
+    total_amount = Decimal("0.00")
+
+    for line in expense_lines:
+        expense = line.expense
+        account = line.expense_account
+        line_tenant_id = line.tenant_id or expense.tenant_id
+        key = (line_tenant_id, str(account.id))
+        amount = _money(line.amount)
+        total_amount += amount
+
+        if key not in grouped:
+            grouped[key] = {
+                "expense_account_id": str(account.id),
+                "account_code": account.code,
+                "account_name": account.name,
+                "tenant_id": line_tenant_id,
+                "dimension_name": dimension_names.get(line_tenant_id, line_tenant_id),
+                "expense_count": 0,
+                "total_amount": Decimal("0.00"),
+            }
+        grouped[key]["expense_count"] += 1
+        grouped[key]["total_amount"] += amount
+
+        detail_rows.append(
+            {
+                "expense_id": str(expense.id),
+                "expense_number": expense.expense_number,
+                "date": expense.date.isoformat(),
+                "account_code": account.code,
+                "account_name": account.name,
+                "bank_account_name": line.bank_account.name,
+                "tenant_id": line_tenant_id,
+                "dimension_name": dimension_names.get(line_tenant_id, line_tenant_id),
+                "amount": str(amount),
+                "description": line.description or "",
+                "remarks": expense.remarks or "",
+            }
+        )
+
+    category_rows = []
+    for row in grouped.values():
+        share = (
+            _money((row["total_amount"] / total_amount) * Decimal("100"))
+            if total_amount
+            else Decimal("0.00")
+        )
+        category_rows.append(
+            {
+                **row,
+                "total_amount": str(_money(row["total_amount"])),
+                "share_percent": str(share),
+            }
+        )
+
+    category_rows.sort(
+        key=lambda row: Decimal(row["total_amount"]),
+        reverse=True,
+    )
+
+    return {
+        "from_date": from_date.isoformat(),
+        "to_date": to_date.isoformat(),
+        "category_rows": category_rows,
+        "detail_rows": detail_rows,
+        "summary": {
+            "expense_count": len(detail_rows),
+            "category_count": len(category_rows),
+            "total_amount": str(_money(total_amount)),
+        },
+    }

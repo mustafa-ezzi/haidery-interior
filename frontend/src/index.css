@@ -1,0 +1,345 @@
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap");
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-slate-50: #faf8f4;
+  --color-slate-100: #f3efe8;
+  --color-slate-200: #e6dfd3;
+  --color-slate-300: #d4cbbd;
+  --color-slate-400: #a39a8c;
+  --color-slate-500: #7a7368;
+  --color-slate-600: #5c564d;
+  --color-slate-700: #433e37;
+  --color-slate-800: #2c2824;
+  --color-slate-900: #1c1916;
+  --color-slate-950: #110f0d;
+
+  --color-blue-50: #faf6ee;
+  --color-blue-100: #f3ead7;
+  --color-blue-200: #e4d3ae;
+  --color-blue-300: #d4bb86;
+  --color-blue-400: #c4a46a;
+  --color-blue-500: #b08d4a;
+  --color-blue-600: #8f7338;
+  --color-blue-700: #75602f;
+  --color-blue-800: #5c4b28;
+  --color-blue-900: #4a3d24;
+  --color-blue-950: #2a2314;
+
+  --color-cyan-50: #f8f4ec;
+  --color-cyan-100: #efe6d4;
+  --color-cyan-200: #e0d0ae;
+  --color-cyan-300: #d0b888;
+  --color-cyan-400: #c0a468;
+  --color-cyan-500: #a88c4c;
+  --color-cyan-600: #8a723c;
+  --color-cyan-700: #6f5b32;
+  --color-cyan-800: #564628;
+  --color-cyan-900: #463920;
+  --color-cyan-950: #281f12;
+
+  --color-sky-50: #f7f4ee;
+  --color-sky-100: #efe8dc;
+  --color-sky-200: #e2d6c2;
+  --color-sky-300: #d0c0a4;
+  --color-sky-400: #b8a484;
+  --color-sky-500: #9a8460;
+  --color-sky-600: #7d6a4a;
+  --color-sky-700: #65563c;
+  --color-sky-800: #4f4330;
+  --color-sky-900: #403728;
+  --color-sky-950: #241f18;
+
+  --color-indigo-50: #f6f2ea;
+  --color-indigo-100: #ebe3d4;
+  --color-indigo-200: #dccfb8;
+  --color-indigo-300: #c9b696;
+  --color-indigo-400: #b49d74;
+  --color-indigo-500: #9a8256;
+  --color-indigo-600: #7d6842;
+  --color-indigo-700: #655437;
+  --color-indigo-800: #50432d;
+  --color-indigo-900: #413728;
+  --color-indigo-950: #261f16;
+}
+
+:root {
+  color-scheme: light;
+  --app-bg: linear-gradient(180deg, #f7f4ee 0%, #f1ece3 100%);
+  --panel: rgba(255, 253, 249, 0.88);
+  --panel-strong: rgba(255, 253, 249, 0.96);
+  --ink: #1c1916;
+  --muted: #7a7368;
+  --line: rgba(154, 123, 69, 0.18);
+  --brand: #9a7b45;
+  --brand-soft: rgba(154, 123, 69, 0.14);
+  --sidebar: #171410;
+  --sidebar-ink: #e8e0d4;
+  --sidebar-muted: #9a9184;
+  --gold: #c4a46a;
+  --gold-deep: #8f7338;
+}
+
+.dark {
+  color-scheme: dark;
+  --app-bg: linear-gradient(180deg, #161310 0%, #0e0c0a 100%);
+  --panel: rgba(28, 25, 22, 0.9);
+  --panel-strong: rgba(28, 25, 22, 0.96);
+  --ink: #f3efe8;
+  --muted: #a39a8c;
+  --line: rgba(196, 164, 106, 0.18);
+  --brand-soft: rgba(196, 164, 106, 0.18);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: "Manrope", "Segoe UI", sans-serif;
+  background: var(--app-bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+*::selection {
+  background: rgba(154, 123, 69, 0.2);
+}
+
+.dark *::selection {
+  background: rgba(196, 164, 106, 0.28);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(163, 154, 140, 0.55);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(122, 115, 104, 0.65);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+}
+
+@keyframes purchase-invoice-due-blink-light {
+  0%,
+  100% {
+    background-color: rgba(254, 226, 226, 0.92);
+  }
+  50% {
+    background-color: rgba(252, 165, 165, 0.65);
+  }
+}
+
+@keyframes purchase-invoice-due-blink-dark {
+  0%,
+  100% {
+    background-color: rgba(127, 29, 29, 0.55);
+  }
+  50% {
+    background-color: rgba(185, 28, 28, 0.35);
+  }
+}
+
+.invoice-due-alert-row {
+  animation: purchase-invoice-due-blink-light 1.15s ease-in-out infinite;
+}
+
+.dark .invoice-due-alert-row {
+  animation: purchase-invoice-due-blink-dark 1.15s ease-in-out infinite;
+}
+
+.invoice-due-alert-row > td {
+  background-color: transparent;
+}
+
+@layer components {
+  .theme-surface {
+    @apply rounded-[28px] border border-[#e6dfd3] bg-[#fffdf9]/92 text-slate-800 shadow-[0_24px_80px_-40px_rgba(28,25,22,0.28)] backdrop-blur-xl dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-100 dark:shadow-[0_24px_80px_-40px_rgba(0,0,0,0.55)];
+  }
+
+  .theme-input {
+    @apply w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:ring-4 focus:ring-blue-100 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-blue-900/40;
+  }
+
+  .theme-table-head {
+    @apply border-b border-slate-100 bg-slate-50 text-left dark:border-slate-700 dark:bg-slate-900/60;
+  }
+
+  .theme-table-row {
+    @apply bg-white transition-colors hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700/50;
+  }
+}
+
+/* Fallback overrides for pages using light-only utility classes */
+.dark :where(.text-slate-900, .text-slate-800) {
+  color: rgb(243 239 232);
+}
+
+.dark :where(.text-slate-700) {
+  color: rgb(230 223 211);
+}
+
+.dark :where(.text-slate-600) {
+  color: rgb(212 203 189);
+}
+
+.dark :where(.text-slate-500) {
+  color: rgb(163 154 140);
+}
+
+.dark :where(.text-slate-400) {
+  color: rgb(122 115 104);
+}
+
+.dark :where(.bg-white, .bg-white\/80, .bg-white\/85, .bg-white\/90, .bg-white\/92) {
+  background-color: rgb(44 40 36);
+}
+
+.dark :where(.bg-slate-50, .bg-slate-50\/80, .bg-slate-50\/60) {
+  background-color: rgb(17 15 13 / 0.65);
+}
+
+.dark :where(.bg-slate-100) {
+  background-color: rgb(44 40 36);
+}
+
+.dark :where(.border-slate-100, .border-slate-200, .border-slate-200\/60, .border-white\/70) {
+  border-color: rgb(67 62 55);
+}
+
+.dark :where(.divide-slate-100 > :not(:last-child)) {
+  border-color: rgb(67 62 55);
+}
+
+.dark :where(.hover\:bg-slate-50:hover) {
+  background-color: rgb(67 62 55 / 0.5);
+}
+
+.dark :where(.hover\:bg-slate-100:hover) {
+  background-color: rgb(67 62 55);
+}
+
+.dark :where(input, select, textarea):not([class*="dark:"]) {
+  background-color: rgb(44 40 36);
+  border-color: rgb(92 86 77);
+  color: rgb(243 239 232);
+}
+
+.dark :where(input, select, textarea)::placeholder {
+  color: rgb(122 115 104);
+}
+
+.dark :where(thead) {
+  background-color: rgb(17 15 13 / 0.65);
+}
+
+.dark :where(table tbody tr) {
+  background-color: rgb(44 40 36);
+}
+
+.dark :where(table tbody tr:hover) {
+  background-color: rgb(67 62 55 / 0.5);
+}
+
+.dark :where(.bg-\[\#f4f6f9\]) {
+  background-color: rgb(14 12 10);
+}
+
+.dark :where(.bg-rose-50, .bg-rose-50\/90) {
+  background-color: rgb(76 5 25 / 0.45);
+  color: rgb(253 164 175);
+}
+
+.dark :where(.bg-blue-50) {
+  background-color: rgb(42 35 20 / 0.55);
+}
+
+.dark :where(.text-blue-700) {
+  color: rgb(212 187 134);
+}
+
+.dark :where(.text-rose-700, .text-rose-600) {
+  color: rgb(253 164 175);
+}
+
+.dark :where(.text-emerald-700) {
+  color: rgb(110 231 183);
+}
+
+.dark :where(.text-violet-700) {
+  color: rgb(196 181 253);
+}
+
+.dark :where(.border-blue-200) {
+  border-color: rgb(92 75 40);
+}
+
+.dark :where(.border-rose-200) {
+  border-color: rgb(127 29 29);
+}
+
+.dark :where(.border-violet-200) {
+  border-color: rgb(91 33 182);
+}
+
+.dark :where(.border-emerald-200) {
+  border-color: rgb(6 78 59);
+}
+
+@keyframes order-pending-blink {
+  0%,
+  100% {
+    background-color: rgb(254 226 226 / 0.35);
+  }
+  50% {
+    background-color: rgb(254 202 202 / 0.9);
+  }
+}
+
+.dark .order-pending-blink {
+  animation: order-pending-blink-dark 1.2s ease-in-out infinite;
+}
+
+.order-pending-blink {
+  animation: order-pending-blink 1.2s ease-in-out infinite;
+}
+
+@keyframes order-pending-blink-dark {
+  0%,
+  100% {
+    background-color: rgb(127 29 29 / 0.25);
+  }
+  50% {
+    background-color: rgb(185 28 28 / 0.55);
+  }
+}
