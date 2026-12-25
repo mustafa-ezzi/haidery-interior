@@ -535,12 +535,17 @@ class ProductSerializer(serializers.ModelSerializer):
         if not normalized_sku:
             return ""
 
-        if not (
-            re.fullmatch(r"[A-Z0-9_]+-\d{4,}", normalized_sku)
-            or re.fullmatch(r"[A-Z0-9_-]+ - \d{4,}", normalized_sku)
+        if len(normalized_sku) > 50:
+            raise serializers.ValidationError(
+                {"sku": "SKU must be 50 characters or fewer."}
+            )
+
+        if not re.search(r"[A-Z0-9]", normalized_sku) or not re.fullmatch(
+            r"[A-Z0-9][A-Z0-9 _./-]*",
+            normalized_sku,
         ):
             raise serializers.ValidationError(
-                {"sku": "SKU must use the format HI-0001."}
+                {"sku": "SKU can include letters, numbers, spaces, hyphens, and slashes."}
             )
 
         existing = Product.objects.filter(

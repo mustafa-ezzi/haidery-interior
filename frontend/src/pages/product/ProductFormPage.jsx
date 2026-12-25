@@ -243,7 +243,7 @@ const ProductFormPage = () => {
             />
             <FormInput
               label="SKU Number"
-              placeholder="Auto generated, for example HI-0001"
+              placeholder="Optional, for example HI-123-HM or HI - 435"
               error={form.formState.errors.sku?.message}
               {...form.register("sku")}
             />

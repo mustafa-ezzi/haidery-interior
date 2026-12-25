@@ -118,7 +118,7 @@ class SlimInventoryTests(TestCase):
                 "/api/inventory/products/",
                 {
                     "name": "SKU Manual",
-                    "sku": "AME-0099",
+                    "sku": "HI-123-HM",
                     "product_type": "READY_MADE",
                     "direct_price": "1.00",
                     "inventory_account": str(self.inventory_account.id),
@@ -130,7 +130,26 @@ class SlimInventoryTests(TestCase):
         )
         response = ProductViewSet.as_view({"post": "create"})(request)
         self.assertEqual(response.status_code, 201, response.data)
-        self.assertEqual(Product.objects.get(name="SKU Manual").sku, "AME-0099")
+        self.assertEqual(Product.objects.get(name="SKU Manual").sku, "HI-123-HM")
+
+        request_short = self._auth(
+            self.factory.post(
+                "/api/inventory/products/",
+                {
+                    "name": "SKU Short",
+                    "sku": "HI - 435",
+                    "product_type": "READY_MADE",
+                    "direct_price": "1.00",
+                    "inventory_account": str(self.inventory_account.id),
+                    "cogs_account": str(self.cogs.id),
+                    "revenue_account": str(self.revenue.id),
+                },
+                format="json",
+            )
+        )
+        response_short = ProductViewSet.as_view({"post": "create"})(request_short)
+        self.assertEqual(response_short.status_code, 201, response_short.data)
+        self.assertEqual(Product.objects.get(name="SKU Short").sku, "HI - 435")
 
         request2 = self._auth(
             self.factory.post(
