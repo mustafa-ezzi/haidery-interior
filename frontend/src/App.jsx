@@ -4,6 +4,7 @@ import { useAuth } from "./context/AuthContext";
 import LoginPage from "./pages/LoginPage";
 import DashboardPage from "./pages/DashboardPage";
 import BrandsPage from "./pages/masters/BrandsPage";
+import UnitsPage from "./pages/masters/UnitsPage";
 import ProductPage from "./pages/product/ProductPage";
 import ProductFormPage from "./pages/product/ProductFormPage";
 import WarehousePage from "./pages/warehouse/WarehousePage";
@@ -135,6 +136,7 @@ const App = () => (
       >
         <Route index element={<DashboardPage />} />
         <Route path="masters/brands" element={<BrandsPage />} />
+        <Route path="masters/units" element={<UnitsPage />} />
         <Route path="products" element={<ProductPage />} />
         <Route path="products/create" element={<ProductFormPage />} />
         <Route path="products/:id/edit" element={<ProductFormPage />} />

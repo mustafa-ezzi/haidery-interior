@@ -1,7 +1,7 @@
 """UI module keys assignable to tenant child users. Dimensions & support are intentionally excluded.
 
 Slim client (Phase 1/2): sales orders, standalone bank pay/receipt, commission,
-units/categories, raw materials, and production are not assignable. Brands remain available.
+categories, raw materials, and production are not assignable. Brands and UOM remain available.
 """
 
 TENANT_UI_PERMISSION_KEYS = frozenset(
@@ -35,6 +35,7 @@ TENANT_UI_PERMISSION_KEYS = frozenset(
         "reports_salesman",
         "warehouses",
         "masters_brands",
+        "masters_units",
         "products",
         "accounts",
     }

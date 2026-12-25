@@ -348,14 +348,12 @@ class UnitSerializer(SharedUniqueNameSerializer):
         return value
 
     def validate(self, attrs):
-        breakdown_unit = attrs.get(
-            "breakdown_unit",
-            getattr(self.instance, "breakdown_unit", ""),
-        )
-        if not str(breakdown_unit or "").strip():
-            raise serializers.ValidationError(
-                {"breakdown_unit": "Breakdown unit is required (for example: Gram, ML, PCS)."}
-            )
+        name = str(attrs.get("name", getattr(self.instance, "name", "")) or "").strip()
+        breakdown_unit = str(
+            attrs.get("breakdown_unit", getattr(self.instance, "breakdown_unit", "")) or ""
+        ).strip()
+        if not breakdown_unit and name:
+            attrs["breakdown_unit"] = name
         return attrs
 
 
@@ -437,6 +435,7 @@ class ProductSerializer(serializers.ModelSerializer):
     tenant_name = serializers.SerializerMethodField()
     average_cost = serializers.SerializerMethodField()
     stock_value = serializers.SerializerMethodField()
+    unit_name = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
@@ -457,6 +456,7 @@ class ProductSerializer(serializers.ModelSerializer):
             "brand",
             "category",
             "unit",
+            "unit_name",
             "inventory_account",
             "cogs_account",
             "revenue_account",
@@ -498,13 +498,16 @@ class ProductSerializer(serializers.ModelSerializer):
         state = self._get_cost_state(obj)
         return state.total_value if state else Decimal("0.00")
 
+    def get_unit_name(self, obj):
+        return obj.unit.name if obj.unit_id else ""
+
     def _get_dimension_sku_code(self, tenant_id):
         dimension = Dimension.objects.filter(code=tenant_id).first()
         return str(getattr(dimension, "sku_code", "") or tenant_id or "SKU").strip().upper()
 
     def _generate_next_sku(self, tenant_id):
         sku_code = self._get_dimension_sku_code(tenant_id)
-        sku_prefix = f"{sku_code} - "
+        sku_prefix = f"{sku_code}-"
         sku_numbers = []
         for sku in Product.objects.filter(
             tenant_id=tenant_id,
@@ -533,11 +536,11 @@ class ProductSerializer(serializers.ModelSerializer):
             return ""
 
         if not (
-            re.fullmatch(r"[A-Z0-9_-]+ - \d{4,}", normalized_sku)
-            or re.fullmatch(r"SKU-\d{4,}", normalized_sku)
+            re.fullmatch(r"[A-Z0-9_]+-\d{4,}", normalized_sku)
+            or re.fullmatch(r"[A-Z0-9_-]+ - \d{4,}", normalized_sku)
         ):
             raise serializers.ValidationError(
-                {"sku": "SKU must use the format AME - 0001."}
+                {"sku": "SKU must use the format HI-0001."}
             )
 
         existing = Product.objects.filter(
@@ -575,7 +578,14 @@ class ProductSerializer(serializers.ModelSerializer):
         data["product_type"] = SLIM_PRODUCT_TYPE
         data["materials"] = []
         data["category"] = None
-        data["unit"] = None
+
+        unit = data.get("unit", getattr(self.instance, "unit", None))
+        if unit and (
+            unit.tenant_id not in shared_tenant_ids or unit.deleted_at is not None
+        ):
+            raise serializers.ValidationError(
+                {"unit": "Selected UOM is not available for this tenant."}
+            )
 
         if data.get("direct_price", getattr(self.instance, "direct_price", 0)) is not None:
             if Decimal(str(data.get("direct_price", getattr(self.instance, "direct_price", 0)))) < 0:
@@ -627,7 +637,6 @@ class ProductSerializer(serializers.ModelSerializer):
 
         validated_data["product_type"] = SLIM_PRODUCT_TYPE
         validated_data["category"] = None
-        validated_data["unit"] = None
         product = Product.objects.create(tenant_id=tenant_id, **validated_data)
 
         product.confirmed_unit_cost = Decimal(str(product.direct_price or 0))
@@ -664,7 +673,7 @@ class ProductSerializer(serializers.ModelSerializer):
             "use_calculated_cost", instance.use_calculated_cost
         )
         instance.category = None
-        instance.unit = None
+        instance.unit = validated_data.get("unit", instance.unit)
         instance.inventory_account = validated_data.get(
             "inventory_account", instance.inventory_account
         )

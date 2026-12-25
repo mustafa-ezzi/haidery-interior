@@ -33,6 +33,7 @@ const PERM_HOME = {
   products: "/products",
   accounts: "/accounts",
   masters_brands: "/masters/brands",
+  masters_units: "/masters/units",
 };
 
 /** Paths removed from the slim client shell (Phase 1 soft-disable). */
@@ -42,7 +43,6 @@ export const SLIM_BLOCKED_PATH_PREFIXES = [
   "/sales-bank-receipts",
   "/salesman-commission-payments",
   "/production",
-  "/masters/units",
   "/masters/categories",
   "/raw-materials",
   "/users/configure",

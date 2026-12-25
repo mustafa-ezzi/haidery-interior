@@ -189,10 +189,9 @@ class SizeViewSet(SlimWriteDisabledMixin, SharedMasterViewSet):
     slim_gone_detail = "Sizes are disabled for the slim client."
 
 
-class UnitViewSet(SlimWriteDisabledMixin, SharedMasterViewSet):
+class UnitViewSet(SharedMasterViewSet):
     queryset = Unit.objects.all()
     serializer_class = UnitSerializer
-    slim_gone_detail = "Units are disabled for the slim client."
 
 
 class RawMaterialViewSet(SlimWriteDisabledMixin, UnpaginatedOptionsMixin, ModelViewSet):

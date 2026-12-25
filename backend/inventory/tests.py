@@ -118,7 +118,7 @@ class SlimInventoryTests(TestCase):
                 "/api/inventory/products/",
                 {
                     "name": "SKU Manual",
-                    "sku": "AME - 0099",
+                    "sku": "AME-0099",
                     "product_type": "READY_MADE",
                     "direct_price": "1.00",
                     "inventory_account": str(self.inventory_account.id),
@@ -130,7 +130,7 @@ class SlimInventoryTests(TestCase):
         )
         response = ProductViewSet.as_view({"post": "create"})(request)
         self.assertEqual(response.status_code, 201, response.data)
-        self.assertEqual(Product.objects.get(name="SKU Manual").sku, "AME - 0099")
+        self.assertEqual(Product.objects.get(name="SKU Manual").sku, "AME-0099")
 
         request2 = self._auth(
             self.factory.post(
@@ -148,7 +148,7 @@ class SlimInventoryTests(TestCase):
         )
         response2 = ProductViewSet.as_view({"post": "create"})(request2)
         self.assertEqual(response2.status_code, 201, response2.data)
-        self.assertTrue(Product.objects.get(name="SKU Auto").sku)
+        self.assertRegex(Product.objects.get(name="SKU Auto").sku, r"^AME-\d{4}$")
 
     def test_product_delete_allows_zero_quantity_stock_row(self):
         product = Product.objects.create(

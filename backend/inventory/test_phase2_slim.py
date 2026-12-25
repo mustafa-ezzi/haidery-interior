@@ -16,7 +16,6 @@ from inventory.views import (
     ProductionViewSet,
     ProductViewSet,
     RawMaterialViewSet,
-    UnitViewSet,
 )
 from purchase.models import PurchaseInvoice, PurchaseInvoiceLine
 from accounts.journal import sync_purchase_invoice_journal
@@ -139,7 +138,6 @@ class Phase2SlimProductTests(TestCase):
     def test_t2_3_disabled_modules_return_410_on_create(self):
         cases = [
             (CategoryViewSet, "/api/inventory/categories/", {"name": "Cat"}),
-            (UnitViewSet, "/api/inventory/units/", {"name": "Pcs"}),
             (RawMaterialViewSet, "/api/inventory/raw-materials/", {"name": "Steel"}),
             (
                 ProductionViewSet,

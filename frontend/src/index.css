@@ -16,29 +16,29 @@
   --color-slate-900: #1c1916;
   --color-slate-950: #110f0d;
 
-  --color-blue-50: #faf6ee;
-  --color-blue-100: #f3ead7;
-  --color-blue-200: #e4d3ae;
-  --color-blue-300: #d4bb86;
-  --color-blue-400: #c4a46a;
-  --color-blue-500: #b08d4a;
-  --color-blue-600: #8f7338;
-  --color-blue-700: #75602f;
-  --color-blue-800: #5c4b28;
-  --color-blue-900: #4a3d24;
-  --color-blue-950: #2a2314;
+  --color-blue-50: #fcf8ef;
+  --color-blue-100: #f7efdc;
+  --color-blue-200: #eddcb6;
+  --color-blue-300: #e0c88f;
+  --color-blue-400: #d4b56e;
+  --color-blue-500: #c49a52;
+  --color-blue-600: #a6843e;
+  --color-blue-700: #8a7036;
+  --color-blue-800: #6a562c;
+  --color-blue-900: #544428;
+  --color-blue-950: #2f2716;
 
-  --color-cyan-50: #f8f4ec;
-  --color-cyan-100: #efe6d4;
-  --color-cyan-200: #e0d0ae;
-  --color-cyan-300: #d0b888;
-  --color-cyan-400: #c0a468;
-  --color-cyan-500: #a88c4c;
-  --color-cyan-600: #8a723c;
-  --color-cyan-700: #6f5b32;
-  --color-cyan-800: #564628;
-  --color-cyan-900: #463920;
-  --color-cyan-950: #281f12;
+  --color-cyan-50: #fbf7ee;
+  --color-cyan-100: #f4ebd8;
+  --color-cyan-200: #ead9b6;
+  --color-cyan-300: #dcc490;
+  --color-cyan-400: #d0b270;
+  --color-cyan-500: #bc9854;
+  --color-cyan-600: #9d7e42;
+  --color-cyan-700: #806636;
+  --color-cyan-800: #64502c;
+  --color-cyan-900: #514024;
+  --color-cyan-950: #2c2314;
 
   --color-sky-50: #f7f4ee;
   --color-sky-100: #efe8dc;
@@ -72,14 +72,14 @@
   --panel-strong: rgba(255, 253, 249, 0.96);
   --ink: #1c1916;
   --muted: #7a7368;
-  --line: rgba(154, 123, 69, 0.18);
-  --brand: #9a7b45;
-  --brand-soft: rgba(154, 123, 69, 0.14);
+  --line: rgba(176, 140, 76, 0.2);
+  --brand: #b08c4c;
+  --brand-soft: rgba(176, 140, 76, 0.16);
   --sidebar: #171410;
   --sidebar-ink: #e8e0d4;
   --sidebar-muted: #9a9184;
-  --gold: #c4a46a;
-  --gold-deep: #8f7338;
+  --gold: #d4b56e;
+  --gold-deep: #a6843e;
 }
 
 .dark {
@@ -89,8 +89,8 @@
   --panel-strong: rgba(28, 25, 22, 0.96);
   --ink: #f3efe8;
   --muted: #a39a8c;
-  --line: rgba(196, 164, 106, 0.18);
-  --brand-soft: rgba(196, 164, 106, 0.18);
+  --line: rgba(212, 181, 110, 0.2);
+  --brand-soft: rgba(212, 181, 110, 0.2);
 }
 
 html {
@@ -116,11 +116,11 @@ body {
 }
 
 *::selection {
-  background: rgba(154, 123, 69, 0.2);
+  background: rgba(176, 140, 76, 0.22);
 }
 
 .dark *::selection {
-  background: rgba(196, 164, 106, 0.28);
+  background: rgba(212, 181, 110, 0.3);
 }
 
 ::-webkit-scrollbar {
@@ -285,7 +285,7 @@ button {
 }
 
 .dark :where(.text-blue-700) {
-  color: rgb(212 187 134);
+  color: rgb(224 200 143);
 }
 
 .dark :where(.text-rose-700, .text-rose-600) {

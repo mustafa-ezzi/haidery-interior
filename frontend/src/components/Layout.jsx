@@ -246,6 +246,7 @@ const navigation = [
     items: [
       { to: "/warehouses", label: "Warehouses", icon: icons.warehouse, perm: "warehouses" },
       { to: "/masters/brands", label: "Brands", icon: icons.products, perm: "masters_brands" },
+      { to: "/masters/units", label: "UOM", icon: icons.products, perm: "masters_units" },
       { to: "/products", label: "Products", icon: icons.products, perm: "products" },
       { to: "/accounts", label: "Chart Of Accounts", icon: icons.accounts, perm: "accounts" },
       { to: "/settings/staff", label: "Staff access", icon: icons.users, orgAdminOnly: true },
@@ -277,6 +278,7 @@ const pageTitles = {
   "/reports/coa-completeness": { title: "COA Completeness", eyebrow: "Reports" },
   "/warehouses": { title: "Warehouses", eyebrow: "Inventory" },
   "/masters/brands": { title: "Brands", eyebrow: "Admin" },
+  "/masters/units": { title: "UOM", eyebrow: "Admin" },
   "/opening-stock": { title: "Opening Stock", eyebrow: "Inventory" },
   "/purchase-invoices": { title: "Purchase Invoices", eyebrow: "Purchase" },
   "/purchase-invoices/create": { title: "Create Purchase Invoice", eyebrow: "Purchase" },
@@ -327,7 +329,7 @@ const SidebarLink = ({ item, onNavigate }) => (
     className={({ isActive }) =>
       `flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors ${
         isActive
-          ? "bg-[#c4a46a]/16 font-semibold text-[#f0e2c4]"
+          ? "bg-[#d4b56e]/16 font-semibold text-[#f7e9c6]"
           : "font-medium text-[#c9c1b4] hover:bg-white/5 hover:text-[#f3efe8]"
       }`
     }
@@ -353,11 +355,11 @@ const SidebarSection = ({ section, pathname, onNavigate }) => {
         onClick={() => setOpen((value) => !value)}
         className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-semibold transition-colors ${
           isActive
-            ? "text-[#f0e2c4]"
+            ? "text-[#f7e9c6]"
             : "text-[#d8d0c4] hover:bg-white/5 hover:text-[#f3efe8]"
         }`}
       >
-        <span className={isActive ? "text-[#c4a46a]" : "text-[#9a9184]"}>
+        <span className={isActive ? "text-[#d4b56e]" : "text-[#9a9184]"}>
           {sectionIcons[section.id] || icons.dashboard}
         </span>
         <span className="flex-1 truncate">{section.title}</span>
@@ -419,13 +421,13 @@ const SidebarContent = ({
         <img
           src="/logo-side.png"
           alt="CoreLedger"
-          className="h-9 w-9 rounded-lg bg-[#f6f3ee] object-contain p-1 ring-1 ring-[#c4a46a]/30"
+          className="h-9 w-9 rounded-lg bg-[#f6f3ee] object-contain p-1 ring-1 ring-[#d4b56e]/30"
         />
         <div className="min-w-0">
           <p className="truncate text-[15px] font-bold leading-tight text-[#f3efe8]">
             CoreLedger
           </p>
-          <p className="truncate text-[11px] font-medium tracking-wide text-[#c4a46a]">
+          <p className="truncate text-[11px] font-medium tracking-wide text-[#d4b56e]">
             {companyLabel}
           </p>
         </div>
@@ -440,7 +442,7 @@ const SidebarContent = ({
           className={({ isActive }) =>
             `flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-semibold ${
               isActive
-                ? "bg-[#c4a46a]/16 text-[#f0e2c4]"
+                ? "bg-[#d4b56e]/16 text-[#f7e9c6]"
                 : "text-[#d8d0c4] hover:bg-white/5"
             }`
           }
@@ -457,7 +459,7 @@ const SidebarContent = ({
               className={({ isActive }) =>
                 `flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-semibold transition-colors ${
                   isActive
-                    ? "bg-[#c4a46a]/16 text-[#f0e2c4]"
+                    ? "bg-[#d4b56e]/16 text-[#f7e9c6]"
                     : "text-[#d8d0c4] hover:bg-white/5 hover:text-[#f3efe8]"
                 }`
               }
@@ -480,7 +482,7 @@ const SidebarContent = ({
 
     <div className="border-t border-white/8 px-4 py-3">
       <div className="mb-3 flex items-center gap-2.5">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#c4a46a]/18 text-[11px] font-bold text-[#f0e2c4]">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#d4b56e]/18 text-[11px] font-bold text-[#f7e9c6]">
           {initials}
         </div>
         <div className="min-w-0">
@@ -495,7 +497,7 @@ const SidebarContent = ({
       <button
         type="button"
         onClick={onLogout}
-        className="w-full rounded-lg border border-white/10 px-3 py-2 text-[12px] font-semibold text-[#d8d0c4] transition hover:border-[#c4a46a]/40 hover:bg-white/5 hover:text-[#f3efe8]"
+        className="w-full rounded-lg border border-white/10 px-3 py-2 text-[12px] font-semibold text-[#d8d0c4] transition hover:border-[#d4b56e]/40 hover:bg-white/5 hover:text-[#f3efe8]"
       >
         Sign out
       </button>
@@ -628,7 +630,7 @@ const Layout = () => {
 
   return (
     <div className="min-h-screen bg-[#f6f3ee] dark:bg-[#0e0c0a]">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[16.5rem] flex-col border-r border-[#c4a46a]/12 bg-[#171410] lg:flex">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[16.5rem] flex-col border-r border-[#d4b56e]/12 bg-[#171410] lg:flex">
         <SidebarContent {...sidebarProps} onNavigate={undefined} />
       </aside>
 
@@ -651,7 +653,7 @@ const Layout = () => {
             </div>
 
             <div className="hidden min-w-0 lg:block">
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9a7b45]">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#b08c4c]">
                 {pageMeta.eyebrow}
               </p>
               <h1 className="truncate text-[15px] font-bold text-slate-800 dark:text-slate-100">
@@ -715,7 +717,7 @@ const Layout = () => {
 
         <footer className="border-t border-[#e6dfd3] px-4 py-4 dark:border-slate-700/60 lg:px-6">
           <p className="text-center text-xs text-slate-500 dark:text-slate-400">
-            © {new Date().getFullYear()} CoreLedger; specially designed for Haidery Interiors
+            © {new Date().getFullYear()} CoreLedger; specially designed for Haidery Interior
           </p>
         </footer>
       </div>

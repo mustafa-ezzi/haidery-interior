@@ -1,6 +1,6 @@
 const variants = {
   primary:
-    "border border-[#8f7338] bg-[#8f7338] text-white shadow-[0_14px_28px_-18px_rgba(80,60,28,0.7)] hover:border-[#75602f] hover:bg-[#75602f] dark:border-[#c4a46a] dark:bg-[#c4a46a] dark:text-[#1c1916] dark:hover:border-[#d4bb86] dark:hover:bg-[#d4bb86]",
+    "border border-[#a6843e] bg-[#a6843e] text-white shadow-[0_14px_28px_-18px_rgba(80,60,28,0.7)] hover:border-[#8a7036] hover:bg-[#8a7036] dark:border-[#d4b56e] dark:bg-[#d4b56e] dark:text-[#1c1916] dark:hover:border-[#e0c88f] dark:hover:bg-[#e0c88f]",
   secondary:
     "border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-slate-500 dark:hover:bg-slate-700",
   danger:

@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import productService from "../../api/services/productService";
 import accountService from "../../api/services/accountService";
 import brandService from "../../api/services/brandService";
+import unitService from "../../api/services/unitService";
 import Card from "../../components/ui/Card";
 import Button from "../../components/ui/Button";
 import FormInput from "../../components/ui/FormInput";
@@ -24,6 +25,7 @@ const schema = z.object({
   sku: z.string().trim().optional(),
   directPrice: z.coerce.number().min(0),
   brand: z.union([z.string().uuid("Brand must be a valid UUID"), z.literal("")]),
+  unit: z.union([z.string().uuid("UOM must be a valid UUID"), z.literal("")]),
   inventory_account: z.union([
     z.string().uuid("Inventory account must be a valid UUID"),
     z.literal(""),
@@ -43,6 +45,7 @@ const defaultValues = {
   sku: "",
   directPrice: 0,
   brand: "",
+  unit: "",
   inventory_account: "",
   cogs_account: "",
   revenue_account: "",
@@ -53,6 +56,7 @@ const mapProductToForm = (product) => ({
   sku: product.sku || "",
   directPrice: Number(product.direct_price || 0),
   brand: product.brand || "",
+  unit: product.unit || "",
   inventory_account: product.inventory_account || "",
   cogs_account: product.cogs_account || "",
   revenue_account: product.revenue_account || "",
@@ -88,6 +92,7 @@ const ProductFormPage = () => {
   const [loadingSetupOptions, setLoadingSetupOptions] = useState(false);
   const [loadingAccountOptions, setLoadingAccountOptions] = useState(false);
   const [brandOptions, setBrandOptions] = useState([]);
+  const [unitOptions, setUnitOptions] = useState([]);
   const [inventoryAccounts, setInventoryAccounts] = useState([]);
   const [cogsAccounts, setCogsAccounts] = useState([]);
   const [revenueAccounts, setRevenueAccounts] = useState([]);
@@ -95,8 +100,12 @@ const ProductFormPage = () => {
   const form = useForm({ resolver: zodResolver(schema), defaultValues });
 
   const loadProductSetupOptions = useCallback(async () => {
-    const brandRes = await brandService.options();
+    const [brandRes, unitRes] = await Promise.all([
+      brandService.options(),
+      unitService.options(),
+    ]);
     setBrandOptions(brandRes || []);
+    setUnitOptions(unitRes || []);
   }, []);
 
   const loadAccountOptions = useCallback(async () => {
@@ -173,6 +182,7 @@ const ProductFormPage = () => {
         use_calculated_cost: false,
         confirmed_unit_cost: values.directPrice,
         brand: values.brand || null,
+        unit: values.unit || null,
         inventory_account: values.inventory_account || null,
         cogs_account: values.cogs_account || null,
         revenue_account: values.revenue_account || null,
@@ -233,7 +243,7 @@ const ProductFormPage = () => {
             />
             <FormInput
               label="SKU Number"
-              placeholder="Auto generated, for example AME - 0001"
+              placeholder="Auto generated, for example HI-0001"
               error={form.formState.errors.sku?.message}
               {...form.register("sku")}
             />
@@ -257,6 +267,19 @@ const ProductFormPage = () => {
               }
               disabled={loadingSetupOptions}
               error={form.formState.errors.brand?.message}
+            />
+
+            <FormSearchableSelect
+              control={form.control}
+              name="unit"
+              label="UOM"
+              options={unitOptions}
+              getOptionLabel={(item) => item.name}
+              placeholder={
+                loadingSetupOptions ? "Loading UOM..." : "Type to search UOM"
+              }
+              disabled={loadingSetupOptions}
+              error={form.formState.errors.unit?.message}
             />
 
             <FormSearchableSelect

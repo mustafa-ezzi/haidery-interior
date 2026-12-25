@@ -45,7 +45,7 @@ const AdminSidebarLayout = ({ children, title, subtitle }) => (
                 className={({ isActive }) =>
                   `block rounded-lg px-2 py-1.5 text-sm ${
                     isActive
-                      ? "bg-[#c4a46a]/20 text-[#f0e2c4]"
+                      ? "bg-[#d4b56e]/20 text-[#f7e9c6]"
                       : "text-slate-200 hover:bg-white/5"
                   }`
                 }

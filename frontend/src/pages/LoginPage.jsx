@@ -97,7 +97,7 @@ const LoginPage = () => {
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10">
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(154,123,69,0.16),transparent_26%),radial-gradient(circle_at_80%_20%,rgba(196,164,106,0.12),transparent_22%),linear-gradient(180deg,#f7f4ee_0%,#f1ece3_100%)] dark:bg-[radial-gradient(circle_at_top_left,rgba(196,164,106,0.12),transparent_26%),radial-gradient(circle_at_80%_20%,rgba(143,115,56,0.1),transparent_22%),linear-gradient(180deg,#161310_0%,#0e0c0a_100%)]" />
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(176,140,76,0.18),transparent_26%),radial-gradient(circle_at_80%_20%,rgba(212,181,110,0.14),transparent_22%),linear-gradient(180deg,#f7f4ee_0%,#f1ece3_100%)] dark:bg-[radial-gradient(circle_at_top_left,rgba(212,181,110,0.14),transparent_26%),radial-gradient(circle_at_80%_20%,rgba(166,132,62,0.12),transparent_22%),linear-gradient(180deg,#161310_0%,#0e0c0a_100%)]" />
 
       <button
         type="button"

@@ -51,6 +51,7 @@ const downloadProductsXlsx = (products, accountMaps) => {
   const rows = products.map((row) => ({
     SKU: row.sku || "",
     Name: row.name || "",
+    UOM: row.unit_name || "",
     Quantity: Number(row.quantity || 0),
     "Inventory Account": accountCodeById(
       inventoryAccounts,
@@ -91,6 +92,7 @@ const extractErrorMessage = (error) => {
 const orderingFields = {
   sku: "sku",
   name: "name",
+  uom: "unit__name",
   quantity: "quantity",
   accounts: "inventory_account__code",
   netAmount: "net_amount",
@@ -297,6 +299,13 @@ const ProductPage = () => {
                   />
                   <SortableHeader
                     className="px-4 py-3 text-xs font-medium uppercase tracking-wide text-slate-500"
+                    label="UOM"
+                    sortKey="uom"
+                    sortConfig={sortConfig}
+                    onSort={handleSort}
+                  />
+                  <SortableHeader
+                    className="px-4 py-3 text-xs font-medium uppercase tracking-wide text-slate-500"
                     label="Qty"
                     sortKey="quantity"
                     sortConfig={sortConfig}
@@ -346,6 +355,9 @@ const ProductPage = () => {
                     </td>
                     <td className="px-4 py-3 font-medium text-slate-800">
                       {row.name}
+                    </td>
+                    <td className="px-4 py-3 text-slate-700">
+                      {row.unit_name || "-"}
                     </td>
                     <td className="px-4 py-3 tabular-nums text-slate-700">
                       {formatDecimal(row.quantity)}

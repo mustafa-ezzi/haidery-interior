@@ -154,11 +154,11 @@ export const getReportPrintBrand = () => {
       ? dims.find((item) => item?.code === tenantId)
       : null;
     return {
-      name: match?.name?.trim() || "Haidery Interiors",
+      name: match?.name?.trim() || "Haidery Interior",
       logoSrc: "/logo.png",
     };
   } catch {
-    return { name: "Haidery Interiors", logoSrc: "/logo.png" };
+    return { name: "Haidery Interior", logoSrc: "/logo.png" };
   }
 };
 

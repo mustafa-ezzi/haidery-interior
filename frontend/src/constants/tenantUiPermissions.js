@@ -1,7 +1,7 @@
 /**
  * Module keys for tenant child users (must match backend accounts.tenant_ui_permissions).
  * Slim client (Phase 1): removed sales orders, standalone bank pay/receipt, commission,
- * units/categories, raw materials, production. Brands kept. Dimensions & support stay unassignable.
+ * categories, raw materials, production. Brands and UOM kept. Dimensions & support stay unassignable.
  */
 export const TENANT_UI_PERMISSION_GROUPS = [
   {
@@ -59,6 +59,7 @@ export const TENANT_UI_PERMISSION_GROUPS = [
     keys: [
       { id: "warehouses", label: "Warehouses" },
       { id: "masters_brands", label: "Brands" },
+      { id: "masters_units", label: "UOM" },
       { id: "products", label: "Products" },
       { id: "accounts", label: "Chart of accounts" },
     ],

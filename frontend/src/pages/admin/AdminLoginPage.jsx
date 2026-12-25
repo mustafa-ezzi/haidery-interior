@@ -37,7 +37,7 @@ const AdminLoginPage = () => {
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10">
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(154,123,69,0.16),transparent_26%),radial-gradient(circle_at_80%_20%,rgba(196,164,106,0.12),transparent_22%),linear-gradient(180deg,#f7f4ee_0%,#f1ece3_100%)]" />
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(176,140,76,0.18),transparent_26%),radial-gradient(circle_at_80%_20%,rgba(212,181,110,0.14),transparent_22%),linear-gradient(180deg,#f7f4ee_0%,#f1ece3_100%)]" />
       <div className="relative z-10 flex w-full justify-center">
         <Card className="w-full max-w-lg bg-white/92 px-4 py-5 sm:px-5 sm:py-6">
           <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">

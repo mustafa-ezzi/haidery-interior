@@ -31,7 +31,7 @@ const PERIOD_OPTIONS = [
 ];
 
 const periodSelectInputClassName =
-  "w-[8.5rem] rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 outline-none transition focus:border-[#c4a46a] focus:ring-2 focus:ring-[#c4a46a]/20";
+  "w-[8.5rem] rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 outline-none transition focus:border-[#d4b56e] focus:ring-2 focus:ring-[#d4b56e]/20";
 
 /* ─── formatters ─────────────────────────────────────────────── */
 const money = (value) =>
@@ -169,12 +169,12 @@ const RevenueAreaChart = ({ data }) => (
     <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
       <defs>
         <linearGradient id="gradSales" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="5%" stopColor="#8f7338" stopOpacity={0.35} />
-          <stop offset="95%" stopColor="#8f7338" stopOpacity={0.02} />
+          <stop offset="5%" stopColor="#a6843e" stopOpacity={0.35} />
+          <stop offset="95%" stopColor="#a6843e" stopOpacity={0.02} />
         </linearGradient>
         <linearGradient id="gradPurchases" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="5%" stopColor="#9a7b45" stopOpacity={0.35} />
-          <stop offset="95%" stopColor="#9a7b45" stopOpacity={0.02} />
+          <stop offset="5%" stopColor="#b08c4c" stopOpacity={0.35} />
+          <stop offset="95%" stopColor="#b08c4c" stopOpacity={0.02} />
         </linearGradient>
       </defs>
       <CartesianGrid
@@ -209,11 +209,11 @@ const RevenueAreaChart = ({ data }) => (
         type="monotone"
         dataKey="sales"
         name="Sales"
-        stroke="#8f7338"
+        stroke="#a6843e"
         strokeWidth={3}
         fill="url(#gradSales)"
-        dot={{ r: 4, fill: "#fff", stroke: "#8f7338", strokeWidth: 2.5 }}
-        activeDot={{ r: 6, fill: "#8f7338", stroke: "#fff", strokeWidth: 2 }}
+        dot={{ r: 4, fill: "#fff", stroke: "#a6843e", strokeWidth: 2.5 }}
+        activeDot={{ r: 6, fill: "#a6843e", stroke: "#fff", strokeWidth: 2 }}
       />
       <Area
         isAnimationActive
@@ -223,11 +223,11 @@ const RevenueAreaChart = ({ data }) => (
         type="monotone"
         dataKey="purchases"
         name="Purchases"
-        stroke="#9a7b45"
+        stroke="#b08c4c"
         strokeWidth={3}
         fill="url(#gradPurchases)"
-        dot={{ r: 4, fill: "#fff", stroke: "#9a7b45", strokeWidth: 2.5 }}
-        activeDot={{ r: 6, fill: "#9a7b45", stroke: "#fff", strokeWidth: 2 }}
+        dot={{ r: 4, fill: "#fff", stroke: "#b08c4c", strokeWidth: 2.5 }}
+        activeDot={{ r: 6, fill: "#b08c4c", stroke: "#fff", strokeWidth: 2 }}
       />
     </AreaChart>
   </ResponsiveContainer>
@@ -239,8 +239,8 @@ const ProfitAreaChart = ({ data }) => (
     <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
       <defs>
         <linearGradient id="gradSales2" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="5%" stopColor="#9a7b45" stopOpacity={0.35} />
-          <stop offset="95%" stopColor="#9a7b45" stopOpacity={0.02} />
+          <stop offset="5%" stopColor="#b08c4c" stopOpacity={0.35} />
+          <stop offset="95%" stopColor="#b08c4c" stopOpacity={0.02} />
         </linearGradient>
         <linearGradient id="gradProfit" x1="0" y1="0" x2="0" y2="1">
           <stop offset="5%" stopColor="#16a34a" stopOpacity={0.4} />
@@ -279,11 +279,11 @@ const ProfitAreaChart = ({ data }) => (
         type="monotone"
         dataKey="sales"
         name="Sales"
-        stroke="#9a7b45"
+        stroke="#b08c4c"
         strokeWidth={3}
         fill="url(#gradSales2)"
-        dot={{ r: 4, fill: "#fff", stroke: "#9a7b45", strokeWidth: 2.5 }}
-        activeDot={{ r: 6, fill: "#9a7b45", stroke: "#fff", strokeWidth: 2 }}
+        dot={{ r: 4, fill: "#fff", stroke: "#b08c4c", strokeWidth: 2.5 }}
+        activeDot={{ r: 6, fill: "#b08c4c", stroke: "#fff", strokeWidth: 2 }}
       />
       <Area
         isAnimationActive
@@ -362,7 +362,7 @@ const CashBarChart = ({ data }) => (
 );
 
 /* ─── Financial Mix Pie ─────────────────────────────────────── */
-const PIE_COLORS = ["#8f7338", "#c4a46a", "#7a7368", "#5c564d"];
+const PIE_COLORS = ["#a6843e", "#d4b56e", "#7a7368", "#5c564d"];
 
 const FinancialMixPie = ({ kpis }) => {
   const data = [
@@ -518,7 +518,7 @@ const BestSellingList = ({ bestSelling }) => {
                     : "0%",
                   background: hot
                     ? "linear-gradient(90deg,#d97706,#fbbf24)"
-                    : "linear-gradient(90deg,#8f7338,#d4bb86)",
+                    : "linear-gradient(90deg,#a6843e,#e0c88f)",
                   transition: `width 0.8s ease ${250 + idx * 90}ms`,
                 }}
               />
@@ -592,7 +592,7 @@ const WelcomeBanner = ({ tenantName, name, today, period, onPeriodChange }) => {
     >
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.28em] text-slate-400">
-          Haidery Interiors · Overview
+          Haidery Interior · Overview
         </p>
         <h1 className="mt-1 text-2xl font-extrabold text-slate-900 tracking-tight">
           Welcome to {tenantName}
@@ -666,12 +666,12 @@ const DashboardPage = () => {
       {
         label: "Total Sales",
         value: money(dashboard.kpis?.total_sales),
-        tone: "bg-[#8f7338]",
+        tone: "bg-[#a6843e]",
       },
       {
         label: "Total Profit",
         value: money(dashboard.kpis?.total_profit),
-        tone: "bg-[#c4a46a]",
+        tone: "bg-[#d4b56e]",
       },
       {
         label: "Total Purchase",
@@ -681,7 +681,7 @@ const DashboardPage = () => {
       {
         label: "Receivables",
         value: money(dashboard.kpis?.receivables_outstanding),
-        tone: "bg-[#9a7b45]",
+        tone: "bg-[#b08c4c]",
       },
       {
         label: "Payables",
@@ -699,23 +699,23 @@ const DashboardPage = () => {
         dashboard.kpis?.profit_this_month,
         "text-emerald-600",
       ],
-      ["Sales This Month", dashboard.kpis?.sales_this_month, "text-[#9a7b45]"],
+      ["Sales This Month", dashboard.kpis?.sales_this_month, "text-[#b08c4c]"],
       [
         "Purchases This Month",
         dashboard.kpis?.purchases_this_month,
-        "text-[#8f7338]",
+        "text-[#a6843e]",
       ],
       [
         "Receipts This Month",
         dashboard.kpis?.receipts_this_month,
-        "text-[#8f7338]",
+        "text-[#a6843e]",
       ],
     ];
   }, [dashboard]);
 
   /* Adjust field name to match your actual auth user shape */
   const displayName = user?.name || user?.full_name || user?.username || "";
-  const tenantName = "Haidery Interiors";
+  const tenantName = "Haidery Interior";
 
   return (
     <section className="space-y-5">
@@ -963,7 +963,7 @@ const DashboardPage = () => {
                   </div>
                   <ProgressList
                     items={dashboard.top_customers || []}
-                    accent="linear-gradient(90deg,#8f7338,#d4bb86)"
+                    accent="linear-gradient(90deg,#a6843e,#e0c88f)"
                   />
                 </Card>
               </AnimatedCard>
@@ -980,7 +980,7 @@ const DashboardPage = () => {
                   </div>
                   <ProgressList
                     items={dashboard.top_suppliers || []}
-                    accent="linear-gradient(90deg,#9a7b45,#d4bb86)"
+                    accent="linear-gradient(90deg,#b08c4c,#e0c88f)"
                   />
                 </Card>
               </AnimatedCard>
@@ -1015,7 +1015,7 @@ const DashboardPage = () => {
                       [
                         "Stock Value",
                         dashboard.stock_mix?.total,
-                        "text-[#8f7338]",
+                        "text-[#a6843e]",
                       ],
                     ].map(([label, value, color]) => (
                       <div

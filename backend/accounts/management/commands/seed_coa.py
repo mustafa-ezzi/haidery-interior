@@ -5,7 +5,7 @@ from accounts.models import Account
 
 
 class Command(BaseCommand):
-    help = "Seed Chart of Accounts L1+L2 scaffold for Haidery Interiors (slim client)."
+    help = "Seed Chart of Accounts L1+L2 scaffold for Haidery Interior (slim client)."
     # L3 accounts are NOT seeded — client must create postable accounts
     # (Bank, Cash, A/R, A/P, Inventory, etc.) manually via the Accounts UI.
     TARGET_TENANTS = ("UG",)

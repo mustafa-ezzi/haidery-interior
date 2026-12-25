@@ -9,7 +9,7 @@ class Command(BaseCommand):
     help = "Seed default tenant users"
 
     def handle(self, *args, **kwargs):
-        # Seed the Haidery Interiors company user.
+        # Seed the Haidery Interior company user.
         # Change email/password before first production run.
         defaults = [
             {

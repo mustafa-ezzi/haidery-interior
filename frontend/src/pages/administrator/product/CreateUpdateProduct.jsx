@@ -185,7 +185,7 @@ const CreateUpdateProduct = () => {
             />
             <FormInput
               label="SKU Number"
-              placeholder="Auto generated, for example AME - 0001"
+              placeholder="Auto generated, for example HI-0001"
               error={form.formState.errors.sku?.message}
               {...form.register("sku")}
             />
