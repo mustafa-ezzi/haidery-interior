@@ -2,6 +2,7 @@ from rest_framework.response import Response
 from rest_framework import viewsets, status
 from rest_framework.viewsets import ModelViewSet
 from rest_framework.permissions import IsAuthenticated
+from datetime import date
 from django.utils.timezone import now
 from decimal import Decimal
 from django.db.models import Count, DecimalField, IntegerField, OuterRef, Prefetch, Q, Subquery, Sum, Value
@@ -59,6 +60,7 @@ from .services import (
     sync_product_stock_quantity,
     sync_raw_material_stock_quantity,
 )
+from .reporting import build_inventory_report
 from rest_framework import filters
 from rest_framework.filters import OrderingFilter
 from rest_framework.exceptions import ValidationError
@@ -424,6 +426,46 @@ class ProductViewSet(UnpaginatedOptionsMixin, viewsets.ModelViewSet):
 
         instance.deleted_at = now()
         instance.save()
+
+    @action(detail=False, methods=["get"], url_path="inventory-report")
+    def inventory_report(self, request):
+        from_raw = request.query_params.get("from_date")
+        to_raw = request.query_params.get("to_date")
+        product_id = request.query_params.get("product_id") or None
+        warehouse_id = request.query_params.get("warehouse_id") or None
+
+        if not from_raw or not to_raw:
+            raise ValidationError({"date": "From date and to date are required."})
+        try:
+            from_date = date.fromisoformat(from_raw)
+            to_date = date.fromisoformat(to_raw)
+        except ValueError:
+            raise ValidationError({"date": "Dates must be in YYYY-MM-DD format."})
+        if from_date > to_date:
+            raise ValidationError({"date": "From date cannot be after to date."})
+
+        tenant_ids = get_request_tenant_ids(request)
+        if product_id and not Product.objects.filter(
+            id=product_id,
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+        ).exists():
+            raise ValidationError({"product_id": "Product not found."})
+        if warehouse_id and not Warehouse.objects.filter(
+            id=warehouse_id,
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+        ).exists():
+            raise ValidationError({"warehouse_id": "Warehouse not found."})
+
+        payload = build_inventory_report(
+            tenant_ids=tenant_ids,
+            from_date=from_date,
+            to_date=to_date,
+            product_id=product_id,
+            warehouse_id=warehouse_id,
+        )
+        return Response({"data": payload})
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()

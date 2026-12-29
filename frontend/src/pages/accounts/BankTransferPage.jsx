@@ -230,9 +230,8 @@ const BankTransferPage = () => {
         <div>
           <h2 className="text-xl font-bold text-slate-900">Bank Transfer</h2>
           <p className="mt-1 text-sm text-slate-500">
-            Move money between bank accounts across any dimension. All postable
-            opening bank accounts from AM, Sams, and other dimensions appear in
-            both dropdowns.
+            Move money between Haidery Interior bank accounts. All postable
+            bank accounts appear in both dropdowns.
           </p>
         </div>
 

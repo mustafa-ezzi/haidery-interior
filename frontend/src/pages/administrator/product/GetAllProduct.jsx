@@ -26,8 +26,6 @@ const PRODUCT_TYPE_FILTER_OPTIONS = [
 const PRODUCT_SORT_OPTIONS = [
   { value: "name", label: "Name (A–Z)" },
   { value: "-name", label: "Name (Z–A)" },
-  { value: "sku", label: "SKU (A-Z)" },
-  { value: "-sku", label: "SKU (Z-A)" },
   { value: "-created_at", label: "Newest first" },
   { value: "created_at", label: "Oldest first" },
 ];
@@ -207,7 +205,6 @@ const GetAllProduct = () => {
             <table className="w-full min-w-[1160px] text-sm">
               <thead className="theme-table-head">
                 <tr>
-                  <th className="px-4 py-3 text-xs font-medium uppercase tracking-wide text-slate-500">SKU</th>
                   <th className="px-4 py-3 text-xs font-medium uppercase tracking-wide text-slate-500">Tenant</th>
                   <th className="px-4 py-3 text-xs font-medium uppercase tracking-wide text-slate-500">Name</th>
                   <th className="px-4 py-3 text-xs font-medium uppercase tracking-wide text-slate-500">Type</th>
@@ -229,7 +226,6 @@ const GetAllProduct = () => {
                     row.materials?.reduce((sum, m) => sum + (Number(m.amount) || 0), 0) || 0;
                   return (
                     <tr key={row.id} className="theme-table-row">
-                      <td className="px-4 py-3 font-semibold text-slate-800">{row.sku || "-"}</td>
                       <td className="px-4 py-3 text-slate-600">
                         {row.tenant_name || row.tenant_id || "-"}
                       </td>

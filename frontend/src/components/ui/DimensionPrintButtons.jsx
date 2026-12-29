@@ -28,8 +28,8 @@ const DimensionPrintButtons = ({
       icon="print"
       label={
         printDimension
-          ? `Print as ${printDimension.name || printDimension.code}`
-          : "Print invoice"
+          ? `Print as ${printDimension.name || "Haidery Interior"}`
+          : "Print Haidery Interior"
       }
       disabled={disabled}
       className={className}

@@ -1,10 +1,12 @@
+export const COMPANY_NAME = "Haidery Interior";
+
 export const dimensionToCompanyConfig = (dimension) => ({
-  name: dimension?.name?.trim() || "",
+  name: dimension?.name?.trim() || COMPANY_NAME,
   address: dimension?.address?.trim() || "",
   phone: dimension?.phone_number?.trim() || "",
   email: dimension?.email?.trim() || "",
   ntn: dimension?.ntn_number?.trim() || "",
-  code: dimension?.code || "",
+  code: "",
 });
 
 export const dimensionPrintInitials = (dimension) => {

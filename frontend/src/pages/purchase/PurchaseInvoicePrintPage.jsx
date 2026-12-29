@@ -1,21 +1,18 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import Button from "../../components/ui/Button";
 import StateView from "../../components/StateView";
 import PurchaseInvoicePrintDocument from "../../components/purchase/PurchaseInvoicePrintDocument";
 import purchaseInvoiceService from "../../api/services/purchaseInvoiceService";
-import dimensionService from "../../api/services/dimensionService";
 import { invoiceDownloadFilename } from "../../components/print/InvoicePrintLayout";
 import { dimensionToCompanyConfig } from "../../utils/dimensionCompany";
 import { formatDisplayDate } from "./invoice/purchaseInvoiceShared";
 
 const PurchaseInvoicePrintPage = () => {
   const { id } = useParams();
-  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const dimensionCode = searchParams.get("dimension") || "";
   const [invoice, setInvoice] = useState(null);
-  const [company, setCompany] = useState(null);
+  const [company] = useState(() => dimensionToCompanyConfig(null));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -40,29 +37,6 @@ const PurchaseInvoicePrintPage = () => {
       cancelled = true;
     };
   }, [id]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    dimensionService
-      .list()
-      .then((items) => {
-        if (cancelled) return;
-        const dimensions = items || [];
-        const selected =
-          dimensions.find((item) => item.code === dimensionCode) ||
-          dimensions.find((item) => item.is_active) ||
-          dimensions[0];
-        setCompany(dimensionToCompanyConfig(selected));
-      })
-      .catch(() => {
-        if (!cancelled) setCompany(dimensionToCompanyConfig(null));
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [dimensionCode]);
 
   useEffect(() => {
     if (!invoice || !company) return undefined;

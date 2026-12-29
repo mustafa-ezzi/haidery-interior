@@ -5,6 +5,7 @@ import FormInput from "../../components/ui/FormInput";
 import StateView from "../../components/StateView";
 import accountService from "../../api/services/accountService";
 import { formatDate, formatDecimal } from "../../utils/format";
+import { startOfYear, todayIso } from "./shared/reportHelpers";
 import { useToast } from "../../context/ToastContext";
 import { useAuth } from "../../context/AuthContext";
 import ReportPrintWrapper from "../../components/print/ReportPrintWrapper";
@@ -58,7 +59,7 @@ const sectionPalette = {
   },
 };
 
-const BalanceSheetSection = ({ sectionKey, section }) => {
+const BalanceSheetSection = ({ sectionKey, section, showPeriodColumns }) => {
   const palette = sectionPalette[sectionKey];
 
   return (
@@ -75,7 +76,7 @@ const BalanceSheetSection = ({ sectionKey, section }) => {
         <div
           className={`rounded-2xl border px-4 py-3 text-right ${palette.totalClassName}`}
         >
-          <p className="text-xs uppercase tracking-wide">Total</p>
+          <p className="text-xs uppercase tracking-wide">Closing Total</p>
           <p className="mt-1 text-lg font-bold">
             {formatDecimal(section?.total)}
           </p>
@@ -89,7 +90,15 @@ const BalanceSheetSection = ({ sectionKey, section }) => {
               <tr>
                 <th className="px-4 py-3">Code</th>
                 <th className="px-4 py-3">Account</th>
-                <th className="px-4 py-3 text-right">Balance</th>
+                {showPeriodColumns ? (
+                  <th className="px-4 py-3 text-right">Opening</th>
+                ) : null}
+                <th className="px-4 py-3 text-right">
+                  {showPeriodColumns ? "Closing" : "Balance"}
+                </th>
+                {showPeriodColumns ? (
+                  <th className="px-4 py-3 text-right">Change</th>
+                ) : null}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
@@ -106,11 +115,21 @@ const BalanceSheetSection = ({ sectionKey, section }) => {
                       {row.name}
                     </div>
                   </td>
+                  {showPeriodColumns ? (
+                    <td className="px-4 py-3 text-right font-semibold text-slate-700">
+                      {formatDecimal(row.opening_balance)}
+                    </td>
+                  ) : null}
                   <td
                     className={`px-4 py-3 text-right font-semibold ${palette.accent}`}
                   >
                     {formatDecimal(row.balance)}
                   </td>
+                  {showPeriodColumns ? (
+                    <td className="px-4 py-3 text-right font-semibold text-slate-700">
+                      {formatDecimal(row.change)}
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
@@ -129,7 +148,8 @@ const BalanceSheetPage = () => {
   const [report, setReport] = useState(null);
   const [form, setForm] = useState({
     tenantScope: tenantId,
-    asOfDate: new Date().toISOString().slice(0, 10),
+    fromDate: startOfYear(),
+    toDate: todayIso(),
   });
 
   const handleChange = (field, value) => {
@@ -143,8 +163,13 @@ const BalanceSheetPage = () => {
     event.preventDefault();
     setError("");
 
-    if (!form.asOfDate) {
-      toast.error("Please select the as of date");
+    if (!form.fromDate || !form.toDate) {
+      toast.error("Please select both the from and to dates");
+      return;
+    }
+
+    if (form.fromDate > form.toDate) {
+      toast.error("From date cannot be after to date");
       return;
     }
 
@@ -153,7 +178,8 @@ const BalanceSheetPage = () => {
       const response = await accountService.getBalanceSheetReport(
         {
           tenant_scope: form.tenantScope,
-          as_of_date: form.asOfDate,
+          from_date: form.fromDate,
+          to_date: form.toDate,
         },
         form.tenantScope || tenantId,
       );
@@ -184,19 +210,26 @@ const BalanceSheetPage = () => {
         <div>
           <h2 className="text-xl font-bold text-slate-900">Balance Sheet</h2>
           <p className="mt-1 text-sm text-slate-500">
-            View actual COA-based assets, liabilities, and equity balances as of
-            a selected date.
+            View actual COA-based assets, liabilities, and equity from a start
+            date through a closing date.
           </p>
         </div>
 
         <form className="space-y-5" onSubmit={handleGenerate}>
           <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
             <FormInput
-              label="As Of Date *"
+              label="From Date"
               type="date"
               required
-              value={form.asOfDate}
-              onChange={(e) => handleChange("asOfDate", e.target.value)}
+              value={form.fromDate}
+              onChange={(e) => handleChange("fromDate", e.target.value)}
+            />
+            <FormInput
+              label="To Date"
+              type="date"
+              required
+              value={form.toDate}
+              onChange={(e) => handleChange("toDate", e.target.value)}
             />
           </div>
 
@@ -212,16 +245,19 @@ const BalanceSheetPage = () => {
         {report ? (
           <ReportPrintWrapper
             title="Balance Sheet"
-            subtitle={`As of ${formatDate(report.as_of_date)}${
+            subtitle={`${formatDate(report.from_date || report.as_of_date)} to ${formatDate(report.to_date || report.as_of_date)}${
               report.tenant_scope && report.tenant_scope !== "BOTH"
-                ? ` · ${report.tenant_scope}`
+                ? " · Haidery Interior"
                 : ""
             }`}
             metaLeft={[
               { label: "Report Type", value: "Balance Sheet" },
-              { label: "As of", value: formatDate(report.as_of_date) },
+              {
+                label: "Range",
+                value: `${formatDate(report.from_date || report.as_of_date)} to ${formatDate(report.to_date || report.as_of_date)}`,
+              },
               ...(report.tenant_scope && report.tenant_scope !== "BOTH"
-                ? [{ label: "Company", value: report.tenant_scope }]
+                ? [{ label: "Company", value: "Haidery Interior" }]
                 : []),
             ]}
           >
@@ -233,9 +269,10 @@ const BalanceSheetPage = () => {
                     Statement Position
                   </h3>
                   <p className="mt-1 text-sm text-slate-500">
-                    As of {formatDate(report.as_of_date)}
+                    {formatDate(report.from_date || report.as_of_date)} to{" "}
+                    {formatDate(report.to_date || report.as_of_date)}
                     {report.tenant_scope && report.tenant_scope !== "BOTH"
-                      ? ` · ${report.tenant_scope}`
+                      ? " · Haidery Interior"
                       : ""}
                   </p>
                 </div>
@@ -288,6 +325,14 @@ const BalanceSheetPage = () => {
                     {formatDecimal(summary.unclosed_profit_loss)}
                   </p>
                 </div>
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4">
+                  <p className="text-xs uppercase tracking-wide text-slate-400">
+                    Period P/L
+                  </p>
+                  <p className="mt-2 text-lg font-bold text-slate-900">
+                    {formatDecimal(summary.period_profit_loss)}
+                  </p>
+                </div>
                 <div className="rounded-2xl border border-slate-900 bg-slate-900 px-4 py-4 text-white">
                   <p className="text-xs uppercase tracking-wide text-slate-300">
                     Difference
@@ -318,15 +363,18 @@ const BalanceSheetPage = () => {
               <BalanceSheetSection
                 sectionKey="assets"
                 section={report.assets}
+                showPeriodColumns={Boolean(report.from_date)}
               />
               <div className="space-y-6">
                 <BalanceSheetSection
                   sectionKey="liabilities"
                   section={report.liabilities}
+                  showPeriodColumns={Boolean(report.from_date)}
                 />
                 <BalanceSheetSection
                   sectionKey="equity"
                   section={report.equity}
+                  showPeriodColumns={Boolean(report.from_date)}
                 />
               </div>
             </div>

@@ -5,7 +5,6 @@ import FormInput from "../../components/ui/FormInput";
 import SearchableSelect from "../../components/ui/SearchableSelect";
 import StateView from "../../components/StateView";
 import accountService from "../../api/services/accountService";
-import dimensionService from "../../api/services/dimensionService";
 import { flattenAccountTree, formatAccountLabel } from "../../utils/accounts";
 import { formatDate, formatDecimal } from "../../utils/format";
 import { useToast } from "../../context/ToastContext";
@@ -23,7 +22,6 @@ import {
 const AccountStatementPage = () => {
   const toast = useToast();
   const { tenantId } = useAuth();
-  const [dimensions, setDimensions] = useState([]);
   const [accountTree, setAccountTree] = useState([]);
   const [loadingSetup, setLoadingSetup] = useState(false);
   const [loadingReport, setLoadingReport] = useState(false);
@@ -42,22 +40,15 @@ const AccountStatementPage = () => {
   );
 
   useEffect(() => {
-    dimensionService.list().then((items) => setDimensions(items || [])).catch(() => setDimensions([]));
-  }, []);
-
-  useEffect(() => {
     const loadAccounts = async () => {
       if (!form.tenantScope) {
-        return;
-      }
-      if (form.tenantScope === "BOTH" && !dimensions.length) {
         return;
       }
       setLoadingSetup(true);
       try {
         const response = await accountService.list(
           {},
-          resolveReportTenant(form.tenantScope, tenantId, dimensions),
+          resolveReportTenant(form.tenantScope, tenantId),
         );
         setAccountTree(Array.isArray(response) ? response : response.data || []);
       } catch {
@@ -67,7 +58,7 @@ const AccountStatementPage = () => {
       }
     };
     loadAccounts();
-  }, [dimensions, form.tenantScope, tenantId]);
+  }, [form.tenantScope, tenantId]);
 
   const handleGenerate = async (event) => {
     event.preventDefault();
@@ -111,7 +102,7 @@ const AccountStatementPage = () => {
           </p>
         </div>
         <form className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5 xl:items-end" onSubmit={handleGenerate}>
-          <DimensionScopeField dimensions={dimensions} value={form.tenantScope} disabled={loadingSetup} onChange={(value) => setForm((c) => ({ ...c, tenantScope: value, accountId: "" }))} />
+          <DimensionScopeField value={form.tenantScope} disabled={loadingSetup} onChange={(value) => setForm((c) => ({ ...c, tenantScope: value, accountId: "" }))} />
           <SearchableSelect
             label="Account"
             value={form.accountId}
@@ -138,7 +129,7 @@ const AccountStatementPage = () => {
                 label: "Range",
                 value: `${formatDate(report.from_date)} to ${formatDate(report.to_date)}`,
               },
-              { label: "Dimension", value: scopeLabel(report.tenant_scope) },
+              { label: "Company", value: scopeLabel(report.tenant_scope) },
             ]}
           >
             <Card className="space-y-4">

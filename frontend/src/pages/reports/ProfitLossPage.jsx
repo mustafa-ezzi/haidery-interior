@@ -207,7 +207,7 @@ const ProfitLossPage = () => {
   const printSubtitle = report
     ? `${formatDate(report.from_date)} to ${formatDate(report.to_date)}${
         report.tenant_scope && report.tenant_scope !== "BOTH"
-          ? ` · ${report.tenant_scope}`
+          ? " · Haidery Interior"
           : ""
       }`
     : "";
@@ -221,7 +221,7 @@ const ProfitLossPage = () => {
             <p className="mt-1 text-sm text-slate-500">
               {formatDate(report.from_date)} to {formatDate(report.to_date)}
               {report.tenant_scope && report.tenant_scope !== "BOTH"
-                ? ` · ${report.tenant_scope}`
+                ? " · Haidery Interior"
                 : ""}
             </p>
           </div>

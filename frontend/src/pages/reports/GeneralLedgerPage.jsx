@@ -1,10 +1,9 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Card from "../../components/ui/Card";
 import Button from "../../components/ui/Button";
 import FormInput from "../../components/ui/FormInput";
 import StateView from "../../components/StateView";
 import accountService from "../../api/services/accountService";
-import dimensionService from "../../api/services/dimensionService";
 import { formatDate, formatDecimal } from "../../utils/format";
 import { useToast } from "../../context/ToastContext";
 import { useAuth } from "../../context/AuthContext";
@@ -20,8 +19,7 @@ import {
 const GeneralLedgerPage = () => {
   const toast = useToast();
   const { tenantId } = useAuth();
-  const [dimensions, setDimensions] = useState([]);
-  const [loadingSetup, setLoadingSetup] = useState(false);
+  const [loadingSetup] = useState(false);
   const [loadingReport, setLoadingReport] = useState(false);
   const [error, setError] = useState("");
   const [report, setReport] = useState(null);
@@ -33,9 +31,6 @@ const GeneralLedgerPage = () => {
 
   const showDimension = form.tenantScope === "BOTH";
 
-  useEffect(() => {
-    dimensionService.list().then((items) => setDimensions(items || [])).catch(() => setDimensions([]));
-  }, []);
 
   const handleGenerate = async (event) => {
     event.preventDefault();
@@ -75,7 +70,6 @@ const GeneralLedgerPage = () => {
         </div>
         <form className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4 xl:items-end" onSubmit={handleGenerate}>
           <DimensionScopeField
-            dimensions={dimensions}
             value={form.tenantScope}
             disabled={loadingSetup}
             onChange={(value) => setForm((c) => ({ ...c, tenantScope: value }))}
@@ -97,7 +91,7 @@ const GeneralLedgerPage = () => {
                 label: "Range",
                 value: `${formatDate(report.from_date)} to ${formatDate(report.to_date)}`,
               },
-              { label: "Dimension", value: scopeLabel(report.tenant_scope) },
+              { label: "Company", value: scopeLabel(report.tenant_scope) },
             ]}
           >
             <div className="space-y-6">

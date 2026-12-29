@@ -10,7 +10,7 @@ const CreateUpdateSupplier = () => (
     service={supplierService}
     autoControlAccount
     accountLabel="Payable account"
-    controlAccountHint="Each supplier is linked automatically to A/c Payables (2130)."
+    controlAccountHint="Each supplier is linked automatically to the Payable account in Chart of Accounts."
   />
 );
 

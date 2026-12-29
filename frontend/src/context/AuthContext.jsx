@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useReducer } from "react";
+import { createContext, useCallback, useContext, useMemo, useReducer } from "react";
 import authService from "../api/services/authService";
 
 const AuthContext = createContext(null);
@@ -158,6 +158,16 @@ export const AuthProvider = ({ children }) => {
     });
   };
 
+  const setTenant = useCallback((tenantId) => {
+    dispatch({ type: "SET_TENANT", payload: tenantId });
+  }, []);
+  const setAllowedDimensions = useCallback((items) => {
+    dispatch({ type: "SET_ALLOWED_DIMENSIONS", payload: items || [] });
+  }, []);
+  const setCreateTenants = useCallback((items) => {
+    dispatch({ type: "SET_CREATE_TENANTS", payload: items || [] });
+  }, []);
+
   const value = useMemo(
     () => ({
       token: state.token,
@@ -206,11 +216,9 @@ export const AuthProvider = ({ children }) => {
       },
       logout,
       isTokenExpired: (token) => isTokenExpired(token || state.token),
-      setTenant: (tenantId) => dispatch({ type: "SET_TENANT", payload: tenantId }),
-      setAllowedDimensions: (items) =>
-        dispatch({ type: "SET_ALLOWED_DIMENSIONS", payload: items || [] }),
-      setCreateTenants: (items) =>
-        dispatch({ type: "SET_CREATE_TENANTS", payload: items || [] }),
+      setTenant,
+      setAllowedDimensions,
+      setCreateTenants,
     }),
     [
       state.token,
@@ -220,6 +228,9 @@ export const AuthProvider = ({ children }) => {
       state.isTenantChild,
       state.uiPermissions,
       state.tenantRole,
+      setTenant,
+      setAllowedDimensions,
+      setCreateTenants,
     ]
   );
 

@@ -60,10 +60,7 @@ const CoaCompletenessReportPage = () => {
     }
   };
 
-  const companyLabel =
-    report?.tenant_scope && report.tenant_scope !== "BOTH"
-      ? report.tenant_scope
-      : "";
+  const companyLabel = report ? "Haidery Interior" : "";
 
   return (
     <div className="space-y-6">

@@ -10,7 +10,7 @@ const CreateUpdateCustomer = () => (
     service={customerService}
     autoControlAccount
     accountLabel="Receivable account"
-    controlAccountHint="Each customer is linked automatically to A/c Receivables (1140)."
+    controlAccountHint="Each customer is linked automatically to the Receivable account in Chart of Accounts."
   />
 );
 

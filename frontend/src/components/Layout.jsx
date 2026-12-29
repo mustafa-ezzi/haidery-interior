@@ -3,7 +3,8 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import GlobalSearch from "./GlobalSearch";
-import dimensionService from "../api/services/dimensionService";
+
+const COMPANY_NAME = "Haidery Interior";
 
 /* ─────────────────────────────────────────────────────────────────
    SVG ICON PRIMITIVE
@@ -224,6 +225,13 @@ const navigation = [
         ],
       },
       {
+        id: "inventory-reports",
+        label: "Inventory Reports",
+        items: [
+          { to: "/reports/inventory", label: "Inventory Report", icon: icons.reports, perm: "reports_inventory" },
+        ],
+      },
+      {
         id: "sales-reports",
         label: "Sales Reports",
         items: [
@@ -273,6 +281,7 @@ const pageTitles = {
   "/reports/ledger": { title: "Ledger Reports", eyebrow: "Reports" },
   "/reports/party-ledger": { title: "Party Ledger", eyebrow: "Reports" },
   "/reports/aging": { title: "Aging Reports", eyebrow: "Reports" },
+  "/reports/inventory": { title: "Inventory Report", eyebrow: "Reports" },
   "/reports/sales": { title: "Sales Report", eyebrow: "Reports" },
   "/reports/salesman": { title: "Salesman Performance", eyebrow: "Reports" },
   "/reports/coa-completeness": { title: "COA Completeness", eyebrow: "Reports" },
@@ -514,11 +523,9 @@ const Layout = () => {
     isTenantChild,
     uiPermissions,
     tenantRole,
-    setAllowedDimensions,
   } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [dimensions, setDimensions] = useState([]);
   const isOnboardingOnly = !isTenantChild && !allowedDimensions?.length;
   const perms = Array.isArray(uiPermissions) ? uiPermissions : [];
 
@@ -585,32 +592,10 @@ const Layout = () => {
     return pageTitles[pathname] || { title: "Workspace", eyebrow: "ERP" };
   }, [pathname]);
 
-  useEffect(() => {
-    if (isOnboardingOnly) {
-      setDimensions([]);
-      return;
-    }
-    if (!localStorage.getItem("token")) return;
-    dimensionService
-      .list()
-      .then((items) => {
-        const next = items || [];
-        setDimensions(next);
-        if (next.length) setAllowedDimensions(next);
-      })
-      .catch(() => setDimensions([]));
-  }, [isOnboardingOnly, setAllowedDimensions]);
-
-  const activeDimension = dimensions.find((i) => i.code === tenantId);
-  const companyLabel =
-    activeDimension?.name ||
-    (allowedDimensions || []).find((i) => i.code === tenantId)?.name ||
-    tenantId;
+  const companyLabel = COMPANY_NAME;
   const outletKey = tenantId || "single";
 
-  const initials = (companyLabel || tenantId || "?")
-    .slice(0, 1)
-    .toUpperCase();
+  const initials = companyLabel.slice(0, 1).toUpperCase();
 
   const closeMobile = () => setMobileOpen(false);
   const homeTo = isOnboardingOnly ? "/users/configure/create" : "/";

@@ -78,7 +78,7 @@ const defaultValues = {
   account_group: "ASSET",
   account_type: "GENERAL",
   account_nature: "DEBIT",
-  is_postable: false,
+  is_postable: true,
   is_active: true,
   sort_order: 0,
 };

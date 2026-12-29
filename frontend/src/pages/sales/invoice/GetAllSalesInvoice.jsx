@@ -12,7 +12,6 @@ import SalesInvoicePrintModal from "../../../components/sales/SalesInvoicePrintM
 import { dimensionToCompanyConfig } from "../../../utils/dimensionCompany";
 import { formatDisplayDate, AMOUNT_EPS, toNumber } from "./salesInvoiceShared";
 import salesInvoiceService from "../../../api/services/salesInvoiceService";
-import dimensionService from "../../../api/services/dimensionService";
 import { formatDecimal } from "../../../utils/format";
 import { useToast } from "../../../context/ToastContext";
 import { useAuth } from "../../../context/AuthContext";
@@ -52,7 +51,7 @@ const getOrdering = (sortConfig) => {
 const GetAllSalesInvoice = () => {
   const navigate = useNavigate();
   const toast = useToast();
-  const { allowedDimensions, tenantId } = useAuth();
+  const { allowedDimensions } = useAuth();
   const printDimensions = useMemo(
     () =>
       (allowedDimensions || []).filter(
@@ -109,39 +108,22 @@ const GetAllSalesInvoice = () => {
     printCancelledRef.current = true;
     setPrintModal(null);
   };
-  const handleOpenPrint = async (recordId, dimensionCode) => {
+  const handleOpenPrint = async (recordId) => {
     printCancelledRef.current = false;
     setPrintLoadingId(recordId);
-    const dimension =
-      printDimensions.find((item) => item.code === dimensionCode) ||
-      printDimensions.find((item) => item.code === tenantId) ||
-      printDimensions[0] ||
-      (dimensionCode || tenantId
-        ? { code: dimensionCode || tenantId, name: dimensionCode || tenantId }
-        : null);
+    const company = dimensionToCompanyConfig({ name: "Haidery Interior" });
     setPrintModal({
       loading: true,
       invoice: null,
-      company: dimensionToCompanyConfig(dimension),
+      company,
     });
     try {
-      let companyDimension = dimension;
-      try {
-        const items = await dimensionService.list();
-        const match =
-          (items || []).find((item) => item.code === dimension?.code) ||
-          (items || []).find((item) => item.code === tenantId) ||
-          (items || [])[0];
-        if (match) companyDimension = match;
-      } catch {
-        // Keep login dimension if lookup fails.
-      }
       const inv = await salesInvoiceService.getById(recordId);
       if (printCancelledRef.current) return;
       setPrintModal({
         loading: false,
         invoice: inv,
-        company: dimensionToCompanyConfig(companyDimension),
+        company,
       });
     } catch (printError) {
       if (!printCancelledRef.current) {

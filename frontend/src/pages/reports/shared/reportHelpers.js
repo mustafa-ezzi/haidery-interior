@@ -14,14 +14,23 @@ export const extractErrorMessage = (error) => {
   return "Something went wrong";
 };
 
-export const startOfYear = () => {
-  const now = new Date();
-  return new Date(now.getFullYear(), 0, 1).toISOString().slice(0, 10);
+const toLocalIsoDate = (value) => {
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, "0");
+  const day = String(value.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 };
 
-export const todayIso = () => new Date().toISOString().slice(0, 10);
+export const startOfYear = () => {
+  const now = new Date();
+  return toLocalIsoDate(new Date(now.getFullYear(), 0, 1));
+};
 
-export const scopeLabel = (tenantScope) => tenantScope || "";
+export const todayIso = () => toLocalIsoDate(new Date());
+
+export const COMPANY_NAME = "Haidery Interior";
+
+export const scopeLabel = (_tenantScope) => COMPANY_NAME;
 
 /** Single-company mode: always resolve to the user's tenant. */
 export const resolveReportTenant = (_tenantScope, tenantId, _dimensions = []) =>

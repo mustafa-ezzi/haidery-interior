@@ -52,6 +52,7 @@ export const TENANT_UI_PERMISSION_GROUPS = [
       { id: "reports_aging", label: "Aging (AR / AP)" },
       { id: "reports_sales", label: "Sales report" },
       { id: "reports_salesman", label: "Salesman performance" },
+      { id: "reports_inventory", label: "Inventory report" },
     ],
   },
   {

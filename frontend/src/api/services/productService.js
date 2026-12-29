@@ -68,6 +68,13 @@ const productService = {
     const response = await axiosInstance.delete(`/inventory/products/${id}/`);
     return response.data;
   },
+  async getInventoryReport(params, tenantId = "") {
+    const response = await axiosInstance.get("/inventory/products/inventory-report/", {
+      params,
+      headers: tenantHeader(tenantId),
+    });
+    return response.data.data || {};
+  },
 };
 
 export default productService;

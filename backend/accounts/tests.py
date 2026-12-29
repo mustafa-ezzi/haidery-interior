@@ -415,6 +415,29 @@ class LedgerReportTests(TestCase):
         self.assertEqual(payload["summary"]["difference"], "0.00")
         self.assertTrue(payload["summary"]["is_balanced"])
 
+        period_request = self.factory.get(
+            "/api/accounts/accounts/balance-sheet-report/",
+            {
+                "tenant_scope": self.tenant_id,
+                "from_date": "2026-04-03",
+                "to_date": "2026-04-30",
+            },
+        )
+        force_authenticate(period_request, user=self.user)
+        period_response = AccountViewSet.as_view({"get": "balance_sheet_report"})(period_request)
+        self.assertEqual(period_response.status_code, 200, period_response.data)
+        period_payload = period_response.data["data"]
+        self.assertEqual(period_payload["from_date"], "2026-04-03")
+        self.assertEqual(period_payload["to_date"], "2026-04-30")
+        self.assertEqual(period_payload["summary"]["total_assets"], "1500.00")
+        self.assertEqual(period_payload["summary"]["period_profit_loss"], "500.00")
+        asset_row = next(
+            row for row in period_payload["assets"]["rows"] if row.get("code") == self.bank.code
+        )
+        self.assertEqual(asset_row["opening_balance"], "1000.00")
+        self.assertEqual(asset_row["balance"], "1500.00")
+        self.assertEqual(asset_row["change"], "500.00")
+
     def test_customer_party_ledger_report_with_open_dates(self):
         sales_entry = JournalEntry.objects.create(
             tenant_id=self.tenant_id,

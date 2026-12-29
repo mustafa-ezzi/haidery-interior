@@ -6,8 +6,6 @@ from accounts.dimensions import get_user_active_dimension_codes
 from accounts.models import Account
 from inventory.models import Customer, Supplier
 
-CUSTOMER_RECEIVABLE_CODE = "1140"
-SUPPLIER_PAYABLE_CODE = "2130"
 OPENING_EQUITY_CODE = "3100"
 
 
@@ -31,80 +29,91 @@ def _allowed_tenant_ids_from_request(request):
     return tenant_ids
 
 
+def _is_usable_control_account(account):
+    if account.is_postable:
+        return True
+    return not account.children.filter(deleted_at__isnull=True).exists()
+
+
+def _ensure_leaf_postable(account):
+    if account and not account.is_postable and _is_usable_control_account(account):
+        account.is_postable = True
+        account.save(update_fields=["is_postable", "updated_at"])
+    return account
+
+
 def resolve_default_receivable_account(tenant_ids):
     return _resolve_party_control_account(
         tenant_ids,
-        preferred_code=CUSTOMER_RECEIVABLE_CODE,
         account_group=Account.AccountGroup.ASSET,
         account_type=Account.AccountType.RECEIVABLE,
-        name_hint="receivable",
+        name_hints=("receivable", "account receivables", "a/c receivables"),
         label="A/c Receivables",
+        type_label="Receivable",
     )
 
 
 def resolve_default_payable_account(tenant_ids):
     return _resolve_party_control_account(
         tenant_ids,
-        preferred_code=SUPPLIER_PAYABLE_CODE,
         account_group=Account.AccountGroup.LIABILITY,
         account_type=Account.AccountType.PAYABLE,
-        name_hint="payable",
+        name_hints=("payable", "account payables", "a/c payables"),
         label="A/c Payables",
+        type_label="Payable",
     )
 
 
 def _resolve_party_control_account(
     tenant_ids,
     *,
-    preferred_code,
     account_group,
     account_type,
-    name_hint,
+    name_hints,
     label,
+    type_label,
 ):
     if isinstance(tenant_ids, str):
         tenant_ids = [tenant_ids]
     tenant_ids = list(tenant_ids or [])
 
-    # Walk the user's dimensions in priority order so the currently selected
-    # tenant is preferred when several dimensions still have a seeded copy
-    # of the control account.
     for tenant_id in tenant_ids:
-        base_qs = Account.objects.filter(
-            tenant_id=tenant_id,
-            deleted_at__isnull=True,
-            is_active=True,
-            is_postable=True,
-        )
+        candidates = [
+            account
+            for account in Account.objects.filter(
+                tenant_id=tenant_id,
+                deleted_at__isnull=True,
+                is_active=True,
+            ).order_by("code")
+            if _is_usable_control_account(account)
+        ]
 
-        # Prefer exact control-account codes (1140 / 2130) even if account_type
-        # was left blank when the client created the COA manually.
-        account = base_qs.filter(code=preferred_code).first()
-        if account:
-            return account
+        typed = [account for account in candidates if account.account_type == account_type]
+        named_typed = [
+            account
+            for account in typed
+            if any(hint in str(account.name or "").lower() for hint in name_hints)
+        ]
+        if named_typed:
+            return _ensure_leaf_postable(named_typed[0])
+        if typed:
+            return _ensure_leaf_postable(typed[0])
 
-        typed_qs = base_qs.filter(account_type=account_type)
-        account = typed_qs.filter(name__icontains=name_hint).order_by("code").first()
-        if account:
-            return account
-
-        account = typed_qs.order_by("code").first()
-        if account:
-            return account
-
-        account = (
-            base_qs.filter(account_group=account_group, name__icontains=name_hint)
-            .order_by("code")
-            .first()
-        )
-        if account:
-            return account
+        named = [
+            account
+            for account in candidates
+            if account.account_group == account_group
+            and any(hint in str(account.name or "").lower() for hint in name_hints)
+        ]
+        if named:
+            return _ensure_leaf_postable(named[0])
 
     raise ValidationError(
         {
             "account": (
-                f"No postable {label} account found. "
-                f"Add account {preferred_code} ({label}) in Chart of Accounts first."
+                f"No {label} account found. "
+                f"Add a {account_group.title()} account with type {type_label} "
+                "in Chart of Accounts first."
             )
         }
     )
@@ -120,33 +129,31 @@ def resolve_opening_equity_account(tenant_ids):
             tenant_id=tenant_id,
             deleted_at__isnull=True,
             is_active=True,
-            is_postable=True,
             account_group=Account.AccountGroup.EQUITY,
             code=OPENING_EQUITY_CODE,
         ).first()
-        if account:
-            return account
+        if account and _is_usable_control_account(account):
+            return _ensure_leaf_postable(account)
 
-        account = (
-            Account.objects.filter(
+        named = [
+            item
+            for item in Account.objects.filter(
                 tenant_id=tenant_id,
                 deleted_at__isnull=True,
                 is_active=True,
-                is_postable=True,
                 account_group=Account.AccountGroup.EQUITY,
-            )
-            .filter(name__icontains="equity")
-            .order_by("code")
-            .first()
-        )
-        if account:
-            return account
+            ).order_by("code")
+            if _is_usable_control_account(item)
+            and "equity" in str(item.name or "").lower()
+        ]
+        if named:
+            return _ensure_leaf_postable(named[0])
 
     raise ValidationError(
         {
             "account": (
-                "No postable Owners Equity account found. "
-                f"Add account {OPENING_EQUITY_CODE} in Chart of Accounts first."
+                "No Owners Equity account found. "
+                "Add an Equity account in Chart of Accounts first."
             )
         }
     )

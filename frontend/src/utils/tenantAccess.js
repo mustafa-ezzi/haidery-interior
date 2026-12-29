@@ -29,6 +29,7 @@ const PERM_HOME = {
   reports_aging: "/reports/aging",
   reports_sales: "/reports/sales",
   reports_salesman: "/reports/salesman",
+  reports_inventory: "/reports/inventory",
   warehouses: "/warehouses",
   products: "/products",
   accounts: "/accounts",
@@ -119,6 +120,7 @@ export function pathToPermissionKey(pathname) {
   if (p.startsWith("/reports/party-ledger")) return "reports_party_ledger";
   if (p.startsWith("/reports/coa-completeness")) return "reports_coa_completeness";
   if (p.startsWith("/reports/aging")) return "reports_aging";
+  if (p.startsWith("/reports/inventory")) return "reports_inventory";
   if (p.startsWith("/reports/salesman")) return "reports_salesman";
   if (p.startsWith("/reports/sales")) return "reports_sales";
 

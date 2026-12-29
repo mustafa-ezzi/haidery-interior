@@ -22,22 +22,48 @@ export const formatAccountLabel = (account) =>
 
 const isLeafAccount = (account) => (account.children || []).length === 0;
 
-/** Inventory COA lives under 1150; seeded accounts are often still GENERAL. */
+const accountName = (account) => String(account?.name || "").trim().toLowerCase();
+
+/** Inventory COA is identified by type, then by common names/codes. */
 export const isInventoryCoaAccount = (account) => {
   if (!account) return false;
   if (account.account_type === "INVENTORY") return true;
+  const name = accountName(account);
+  if (
+    name === "inventory" ||
+    name === "product" ||
+    name === "products" ||
+    name.includes("inventory")
+  ) {
+    return true;
+  }
   const code = String(account.code || "");
   return code === "1150" || code.startsWith("115");
 };
 
-export const getPostableInventoryAccounts = (accounts = []) =>
-  accounts.filter(
-    (account) =>
-      account.account_group === "ASSET" &&
-      isInventoryCoaAccount(account) &&
-      account.is_active &&
-      (account.is_postable || isLeafAccount(account)),
+const hasInventoryDescendant = (account) =>
+  (account.children || []).some(
+    (child) => isInventoryCoaAccount(child) || hasInventoryDescendant(child),
   );
+
+export const getPostableInventoryAccounts = (accounts = []) =>
+  accounts.filter((account) => {
+    if (
+      account.account_group !== "ASSET" ||
+      !isInventoryCoaAccount(account) ||
+      !account.is_active
+    ) {
+      return false;
+    }
+
+    // Keep inventory headers selectable when they were left unpostable, or when
+    // non-inventory children (for example banks) were nested under them.
+    return (
+      account.is_postable ||
+      isLeafAccount(account) ||
+      !hasInventoryDescendant(account)
+    );
+  });
 
 export const getSelectablePostingAccounts = (accounts = [], accountGroup) =>
   accounts.filter(

@@ -128,9 +128,14 @@ def validate_account_mapping(
     if allowed_types and account.account_type not in allowed_types:
         # Inventory header/children (1150/115x) are often still GENERAL in COA.
         inventory_allowed = Account.AccountType.INVENTORY in allowed_types
-        inventory_coa = str(account.code or "").startswith("115") or str(
-            account.code or ""
-        ) == "1150"
+        account_name = str(account.name or "").strip().lower()
+        inventory_coa = (
+            account.account_type == Account.AccountType.INVENTORY
+            or str(account.code or "").startswith("115")
+            or str(account.code or "") == "1150"
+            or account_name in {"inventory", "product", "products"}
+            or "inventory" in account_name
+        )
         if not (
             inventory_allowed
             and account.account_group == Account.AccountGroup.ASSET

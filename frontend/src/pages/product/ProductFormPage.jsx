@@ -22,7 +22,6 @@ import {
 
 const schema = z.object({
   name: z.string().trim().min(1, "Name is required"),
-  sku: z.string().trim().optional(),
   directPrice: z.coerce.number().min(0),
   brand: z.union([z.string().uuid("Brand must be a valid UUID"), z.literal("")]),
   unit: z.union([z.string().uuid("UOM must be a valid UUID"), z.literal("")]),
@@ -42,7 +41,6 @@ const schema = z.object({
 
 const defaultValues = {
   name: "",
-  sku: "",
   directPrice: 0,
   brand: "",
   unit: "",
@@ -53,7 +51,6 @@ const defaultValues = {
 
 const mapProductToForm = (product) => ({
   name: product.name,
-  sku: product.sku || "",
   directPrice: Number(product.direct_price || 0),
   brand: product.brand || "",
   unit: product.unit || "",
@@ -173,7 +170,6 @@ const ProductFormPage = () => {
 
       const payload = {
         name: values.name,
-        sku: values.sku?.trim() || "",
         product_type: "READY_MADE",
         moulding_charges: 0,
         labour_charges: 0,
@@ -240,12 +236,6 @@ const ProductFormPage = () => {
               placeholder="Enter product name"
               error={form.formState.errors.name?.message}
               {...form.register("name")}
-            />
-            <FormInput
-              label="SKU Number"
-              placeholder="Optional, for example HI-123-HM or HI - 435"
-              error={form.formState.errors.sku?.message}
-              {...form.register("sku")}
             />
             <FormInput
               label="Per Piece Price"

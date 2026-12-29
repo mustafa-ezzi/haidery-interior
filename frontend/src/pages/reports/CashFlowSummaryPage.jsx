@@ -1,10 +1,9 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Card from "../../components/ui/Card";
 import Button from "../../components/ui/Button";
 import FormInput from "../../components/ui/FormInput";
 import StateView from "../../components/StateView";
 import accountService from "../../api/services/accountService";
-import dimensionService from "../../api/services/dimensionService";
 import { formatDate, formatDecimal } from "../../utils/format";
 import { useToast } from "../../context/ToastContext";
 import { useAuth } from "../../context/AuthContext";
@@ -20,7 +19,6 @@ import {
 const CashFlowSummaryPage = () => {
   const toast = useToast();
   const { tenantId } = useAuth();
-  const [dimensions, setDimensions] = useState([]);
   const [loadingReport, setLoadingReport] = useState(false);
   const [error, setError] = useState("");
   const [report, setReport] = useState(null);
@@ -32,9 +30,6 @@ const CashFlowSummaryPage = () => {
 
   const showDimension = form.tenantScope === "BOTH";
 
-  useEffect(() => {
-    dimensionService.list().then((items) => setDimensions(items || [])).catch(() => setDimensions([]));
-  }, []);
 
   const handleGenerate = async (event) => {
     event.preventDefault();
@@ -75,7 +70,7 @@ const CashFlowSummaryPage = () => {
           </p>
         </div>
         <form className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4 xl:items-end" onSubmit={handleGenerate}>
-          <DimensionScopeField dimensions={dimensions} value={form.tenantScope} onChange={(value) => setForm((c) => ({ ...c, tenantScope: value }))} />
+          <DimensionScopeField value={form.tenantScope} onChange={(value) => setForm((c) => ({ ...c, tenantScope: value }))} />
           <FormInput label="From Date" type="date" required value={form.fromDate} onChange={(e) => setForm((c) => ({ ...c, fromDate: e.target.value }))} />
           <FormInput label="To Date" type="date" required value={form.toDate} onChange={(e) => setForm((c) => ({ ...c, toDate: e.target.value }))} />
           <Button type="submit" disabled={loadingReport}>{loadingReport ? "Generating…" : "Generate Report"}</Button>
@@ -93,7 +88,7 @@ const CashFlowSummaryPage = () => {
                 label: "Range",
                 value: `${formatDate(report.from_date)} to ${formatDate(report.to_date)}`,
               },
-              { label: "Dimension", value: scopeLabel(report.tenant_scope) },
+              { label: "Company", value: scopeLabel(report.tenant_scope) },
             ]}
           >
             <div className="space-y-6">

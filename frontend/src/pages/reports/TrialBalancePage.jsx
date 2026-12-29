@@ -1,10 +1,9 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Card from "../../components/ui/Card";
 import Button from "../../components/ui/Button";
 import FormInput from "../../components/ui/FormInput";
 import StateView from "../../components/StateView";
 import accountService from "../../api/services/accountService";
-import dimensionService from "../../api/services/dimensionService";
 import { formatDate, formatDecimal } from "../../utils/format";
 import { useToast } from "../../context/ToastContext";
 import { useAuth } from "../../context/AuthContext";
@@ -19,8 +18,7 @@ import {
 const TrialBalancePage = () => {
   const toast = useToast();
   const { tenantId } = useAuth();
-  const [dimensions, setDimensions] = useState([]);
-  const [loadingSetup, setLoadingSetup] = useState(false);
+  const [loadingSetup] = useState(false);
   const [loadingReport, setLoadingReport] = useState(false);
   const [error, setError] = useState("");
   const [report, setReport] = useState(null);
@@ -31,19 +29,6 @@ const TrialBalancePage = () => {
 
   const showDimension = form.tenantScope === "BOTH";
 
-  useEffect(() => {
-    const load = async () => {
-      setLoadingSetup(true);
-      try {
-        setDimensions((await dimensionService.list()) || []);
-      } catch {
-        setDimensions([]);
-      } finally {
-        setLoadingSetup(false);
-      }
-    };
-    load();
-  }, []);
 
   const handleGenerate = async (event) => {
     event.preventDefault();
@@ -75,7 +60,6 @@ const TrialBalancePage = () => {
         </div>
         <form className="grid grid-cols-1 gap-4 md:grid-cols-3 md:items-end" onSubmit={handleGenerate}>
           <DimensionScopeField
-            dimensions={dimensions}
             value={form.tenantScope}
             disabled={loadingSetup}
             onChange={(value) => setForm((c) => ({ ...c, tenantScope: value }))}
@@ -101,7 +85,7 @@ const TrialBalancePage = () => {
             metaLeft={[
               { label: "Report Type", value: "Trial Balance" },
               { label: "As of", value: formatDate(report.as_of_date) },
-              { label: "Dimension", value: scopeLabel(report.tenant_scope) },
+              { label: "Company", value: scopeLabel(report.tenant_scope) },
             ]}
           >
             <Card className="space-y-4">

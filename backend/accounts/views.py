@@ -1366,8 +1366,24 @@ class AccountViewSet(ModelViewSet):
     def balance_sheet_report(self, request):
         tenant_scope = request.query_params.get("tenant_scope") or request.user.tenant_id
         as_of_date_raw = request.query_params.get("as_of_date")
+        from_raw = request.query_params.get("from_date")
+        to_raw = request.query_params.get("to_date")
 
-        if as_of_date_raw:
+        from_date = None
+        to_date = None
+        as_of_date = None
+
+        if from_raw or to_raw:
+            if not from_raw or not to_raw:
+                raise ValidationError({"date": "From date and to date are required."})
+            try:
+                from_date = date.fromisoformat(from_raw)
+                to_date = date.fromisoformat(to_raw)
+            except ValueError:
+                raise ValidationError({"date": "Dates must be in YYYY-MM-DD format."})
+            if from_date > to_date:
+                raise ValidationError({"date": "From date cannot be after to date."})
+        elif as_of_date_raw:
             try:
                 as_of_date = date.fromisoformat(as_of_date_raw)
             except ValueError:
@@ -1379,6 +1395,8 @@ class AccountViewSet(ModelViewSet):
         payload = build_balance_sheet_report(
             tenant_ids=tenant_ids,
             as_of_date=as_of_date,
+            from_date=from_date,
+            to_date=to_date,
         )
 
         return Response(

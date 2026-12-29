@@ -148,13 +148,8 @@ export const getReportPrintUserLabel = () => {
 
 export const getReportPrintBrand = () => {
   try {
-    const tenantId = localStorage.getItem("tenantId") || "";
-    const dims = JSON.parse(localStorage.getItem("allowedDimensions") || "[]");
-    const match = Array.isArray(dims)
-      ? dims.find((item) => item?.code === tenantId)
-      : null;
     return {
-      name: match?.name?.trim() || "Haidery Interior",
+      name: "Haidery Interior",
       logoSrc: "/logo.png",
     };
   } catch {

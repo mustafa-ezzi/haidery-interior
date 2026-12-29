@@ -23,7 +23,7 @@ const EXPORT_PAGE_SIZE = 100;
 const accountCodeById = (accounts, id) =>
   accounts.find((account) => account.id === id)?.code || "";
 
-const fetchAllProducts = async (search = "", ordering = "sku") => {
+const fetchAllProducts = async (search = "", ordering = "name") => {
   const all = [];
   let page = 1;
   let totalPages = 1;
@@ -49,7 +49,6 @@ const fetchAllProducts = async (search = "", ordering = "sku") => {
 const downloadProductsXlsx = (products, accountMaps) => {
   const { inventoryAccounts, cogsAccounts, revenueAccounts } = accountMaps;
   const rows = products.map((row) => ({
-    SKU: row.sku || "",
     Name: row.name || "",
     UOM: row.unit_name || "",
     Quantity: Number(row.quantity || 0),
@@ -90,7 +89,6 @@ const extractErrorMessage = (error) => {
 };
 
 const orderingFields = {
-  sku: "sku",
   name: "name",
   uom: "unit__name",
   quantity: "quantity",
@@ -101,7 +99,7 @@ const orderingFields = {
 };
 
 const getOrdering = (sortConfig) => {
-  const field = orderingFields[sortConfig.key] || "sku";
+  const field = orderingFields[sortConfig.key] || "name";
   return sortConfig.direction === "desc" ? `-${field}` : field;
 };
 
@@ -121,7 +119,7 @@ const ProductPage = () => {
   const [exporting, setExporting] = useState(false);
   const [limit, setLimit] = useState(10);
   const [sortConfig, setSortConfig] = useState({
-    key: "sku",
+    key: "name",
     direction: "asc",
   });
 
@@ -285,13 +283,6 @@ const ProductPage = () => {
                 <tr>
                   <SortableHeader
                     className="px-4 py-3 text-xs font-medium uppercase tracking-wide text-slate-500"
-                    label="SKU"
-                    sortKey="sku"
-                    sortConfig={sortConfig}
-                    onSort={handleSort}
-                  />
-                  <SortableHeader
-                    className="px-4 py-3 text-xs font-medium uppercase tracking-wide text-slate-500"
                     label="Name"
                     sortKey="name"
                     sortConfig={sortConfig}
@@ -350,9 +341,6 @@ const ProductPage = () => {
                     key={row.id}
                     className="bg-white transition-colors hover:bg-slate-50"
                   >
-                    <td className="px-4 py-3 font-semibold text-slate-800">
-                      {row.sku || "-"}
-                    </td>
                     <td className="px-4 py-3 font-medium text-slate-800">
                       {row.name}
                     </td>

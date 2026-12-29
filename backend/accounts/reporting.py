@@ -528,7 +528,7 @@ def build_profit_and_loss_report(tenant_ids, from_date, to_date):
     }
 
 
-def build_balance_sheet_report(tenant_ids, as_of_date):
+def _balance_sheet_position(tenant_ids, as_of_date):
     accounts = _accounts_for_balance_reports(tenant_ids, as_of_date)
 
     account_ids = [account.id for account in accounts]
@@ -581,27 +581,97 @@ def build_balance_sheet_report(tenant_ids, as_of_date):
     total_assets = _money(assets["total"])
     total_liabilities = _money(liabilities["total"])
     total_equity = _money(equity["total"])
-    # Current-period (unclosed) profit/loss belongs to the owners until it is
-    # closed into Retained Earnings, so it must sit on the equity side for the
-    # accounting equation (Assets = Liabilities + Equity + Net Income) to hold.
     total_liabilities_and_equity = _money(
         total_liabilities + total_equity + unclosed_profit_loss
     )
     difference = _money(total_assets - total_liabilities_and_equity)
 
     return {
-        "as_of_date": as_of_date.isoformat(),
+        "as_of_date": as_of_date,
         "assets": assets,
         "liabilities": liabilities,
         "equity": equity,
         "summary": {
-            "total_assets": str(total_assets),
-            "total_liabilities": str(total_liabilities),
-            "total_equity": str(total_equity),
-            "total_liabilities_and_equity": str(total_liabilities_and_equity),
-            "unclosed_profit_loss": str(unclosed_profit_loss),
-            "difference": str(difference),
+            "total_assets": total_assets,
+            "total_liabilities": total_liabilities,
+            "total_equity": total_equity,
+            "total_liabilities_and_equity": total_liabilities_and_equity,
+            "unclosed_profit_loss": unclosed_profit_loss,
+            "difference": difference,
             "is_balanced": difference == Decimal("0.00"),
+            "journal_integrity": journal_integrity,
+        },
+    }
+
+
+def _row_lookup_key(row):
+    return str(row.get("id") or row.get("code") or row.get("name") or "")
+
+
+def _attach_opening_balances(closing_section, opening_section):
+    opening_map = {
+        _row_lookup_key(row): _money(row.get("balance"))
+        for row in opening_section.get("rows") or []
+    }
+    rows = []
+    for row in closing_section.get("rows") or []:
+        opening_balance = opening_map.get(_row_lookup_key(row), Decimal("0.00"))
+        closing_balance = _money(row.get("balance"))
+        rows.append(
+            {
+                **row,
+                "opening_balance": str(opening_balance),
+                "balance": str(closing_balance),
+                "change": str(_money(closing_balance - opening_balance)),
+            }
+        )
+    return {
+        **closing_section,
+        "rows": rows,
+        "opening_total": str(_money(opening_section.get("total"))),
+        "total": closing_section.get("total"),
+    }
+
+
+def build_balance_sheet_report(tenant_ids, as_of_date=None, from_date=None, to_date=None):
+    closing_date = to_date or as_of_date or date.today()
+    opening_date = (from_date - timedelta(days=1)) if from_date else None
+
+    closing = _balance_sheet_position(tenant_ids, closing_date)
+    opening = _balance_sheet_position(tenant_ids, opening_date) if opening_date else None
+
+    assets = closing["assets"]
+    liabilities = closing["liabilities"]
+    equity = closing["equity"]
+    if opening:
+        assets = _attach_opening_balances(assets, opening["assets"])
+        liabilities = _attach_opening_balances(liabilities, opening["liabilities"])
+        equity = _attach_opening_balances(equity, opening["equity"])
+
+    period_profit_loss = Decimal("0.00")
+    if from_date:
+        period_pl = build_profit_and_loss_report(tenant_ids, from_date, closing_date)
+        period_profit_loss = _money(period_pl["summary"]["net_profit"])
+
+    summary = closing["summary"]
+    journal_integrity = summary["journal_integrity"]
+
+    payload = {
+        "as_of_date": closing_date.isoformat(),
+        "from_date": from_date.isoformat() if from_date else "",
+        "to_date": closing_date.isoformat(),
+        "assets": assets,
+        "liabilities": liabilities,
+        "equity": equity,
+        "summary": {
+            "total_assets": str(summary["total_assets"]),
+            "total_liabilities": str(summary["total_liabilities"]),
+            "total_equity": str(summary["total_equity"]),
+            "total_liabilities_and_equity": str(summary["total_liabilities_and_equity"]),
+            "unclosed_profit_loss": str(summary["unclosed_profit_loss"]),
+            "period_profit_loss": str(period_profit_loss),
+            "difference": str(summary["difference"]),
+            "is_balanced": summary["is_balanced"],
             "journal_integrity": {
                 "total_debit": str(journal_integrity["total_debit"]),
                 "total_credit": str(journal_integrity["total_credit"]),
@@ -610,6 +680,11 @@ def build_balance_sheet_report(tenant_ids, as_of_date):
             },
         },
     }
+    if opening:
+        payload["summary"]["opening_total_assets"] = str(opening["summary"]["total_assets"])
+        payload["summary"]["opening_total_liabilities"] = str(opening["summary"]["total_liabilities"])
+        payload["summary"]["opening_total_equity"] = str(opening["summary"]["total_equity"])
+    return payload
 
 
 AGING_BUCKET_KEYS = (

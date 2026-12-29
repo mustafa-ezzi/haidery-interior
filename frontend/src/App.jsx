@@ -44,6 +44,7 @@ import AccountStatementPage from "./pages/reports/AccountStatementPage";
 import ComparativeProfitLossPage from "./pages/reports/ComparativeProfitLossPage";
 import ExpenseAnalysisPage from "./pages/reports/ExpenseAnalysisPage";
 import AgingReportsPage from "./pages/reports/AgingReportsPage";
+import InventoryReportPage from "./pages/reports/InventoryReportPage";
 import SalesReportPage from "./pages/reports/SalesReportPage";
 import SalesmanReportsPage from "./pages/reports/SalesmanReportsPage";
 import LedgerReportsPage from "./pages/reports/LedgerReportsPage";
@@ -168,6 +169,7 @@ const App = () => (
         <Route path="reports/comparative-profit-loss" element={<ComparativeProfitLossPage />} />
         <Route path="reports/expense-analysis" element={<ExpenseAnalysisPage />} />
         <Route path="reports/aging" element={<AgingReportsPage />} />
+        <Route path="reports/inventory" element={<InventoryReportPage />} />
         <Route path="reports/sales" element={<SalesReportPage />} />
         <Route path="reports/salesman" element={<SalesmanReportsPage />} />
         <Route path="reports/coa-completeness" element={<CoaCompletenessReportPage />} />
